@@ -59,7 +59,9 @@ const html = fs.readFileSync(path.join(__dirname, '../app/assets/ray.html'), 'ut
       assert.equal((await sent('remote.key')).filter(m=>m.payload.key==='DPAD_RIGHT').length,0);
       assert.equal(await page.evaluate(()=>window.RayBack()),true);
       assert.equal(await page.locator('#sList').isVisible(),true);
+      assert.equal(await page.evaluate(()=>window.RayBack()),true); // the list goes back to the remote tab
       assert.equal(await page.evaluate(()=>window.RayBack()),false);
+      await page.locator('[data-tab="settings"]').click();
       await page.locator('[data-open="screen"]').click();
       await page.locator('[data-scene="cinema"]').click();
       assert((await sent('scene.apply')).some(m=>m.payload.scene==='cinema'));

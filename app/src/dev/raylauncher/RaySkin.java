@@ -16,7 +16,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -83,7 +82,7 @@ final class RaySkin {
         return a != null ? a : b != null ? b : id;
     }
 
-    /** Opens a file of a skin folder, or an absolute path (user skins) / asset path as given by `dir`. */
+    /** Opens a file of a skin folder, or an absolute path (user skins) / asset path. */
     static InputStream openPath(Context c, String path) throws IOException {
         return path.startsWith("/") ? new FileInputStream(path) : c.getAssets().open(path);
     }

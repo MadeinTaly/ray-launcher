@@ -10,12 +10,11 @@ RAY is a lightweight, open-source launcher for Android TV, with a companion app 
 * Nothing on the TV asks for a phone. Pair with a QR code or a 4-digit code, or use the browser: no account needed
 * Tabs Remote, On TV (playback controls, continue watching and suggestions of the app on screen) and Settings; share a link from any app to open it on the TV
 * <b>Air mouse</b>: steer a pointer on the TV with the motion of your phone (opt-in), also over other apps
-* Finds your TVs on the network and can copy settings to several of them
+* Finds your TVs on the network and remembers the ones you paired
 
-<b>Screen filter and schedule</b>
+<b>Screen filter</b>
 * Warm (red) filter and dimmer drawn above every app, video included, with brightness and colour temperature
-* Daily or weekly schedule with smooth transitions, applied by the TV itself, even with the phone off
-* Audio effects (equalizer, bass, virtualizer, loudness) on devices that support them
+* Scenes, and a Night filter with From/To times, applied by the TV itself, even with the phone off
 
 <b>Privacy</b>
 * No accounts, no trackers, no ads, no third-party SDKs

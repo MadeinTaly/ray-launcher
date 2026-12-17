@@ -100,7 +100,7 @@ final class RayMcp {
         JSONObject none = new JSONObject();
         return new JSONArray()
                 .put(tool("get_state", "Everything RAY knows right now: installed apps, the app on screen and its media session, skin, "
-                        + "day/night, screen filter, audio effects, background music, weather, connected phones.", none))
+                        + "day/night, screen filter, volume, background music, weather, connected phones.", none))
                 .put(tool("launch_app", "Opens an installed app by package name (see get_state.apps).",
                         new JSONObject().put("package", prop("string", "Android package name, e.g. com.google.android.youtube.tv")), "package"))
                 .put(tool("press_key", "Presses a remote key on the TV, as the phone remote does. Works over other apps when RAY's "

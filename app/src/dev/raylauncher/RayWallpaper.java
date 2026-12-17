@@ -276,7 +276,21 @@ final class RayWallpaper {
         if (gp != null && gp.length() == pos.length) for (int i = 0; i < pos.length; i++) pos[i] = (float) gp.optDouble(i, pos[i]);
         p.setShader(new LinearGradient(cx - dx * len / 2, cy - dy * len / 2, cx + dx * len / 2, cy + dy * len / 2, cols, pos, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, W, H, p);
-        JSONArray glows = d == null ? null : d.optJSONArray("glows");
+        glows(canvas, p, d == null ? null : d.optJSONArray("glows"));
+        JSONArray mt = d == null ? null : d.optJSONArray("mountains");
+        if (mt != null) {
+            float[][] ridge = {{.40f, .86f}, {.60f, .44f}, {.72f, .55f}, {.86f, .53f}, {.96f, .62f}, {1.05f, .56f}};
+            float[][] ridge2 = {{.30f, .95f}, {.48f, .62f}, {.62f, .70f}, {.80f, .64f}, {1.0f, .8f}};
+            mountain(canvas, ridge, parse(mt.optString(0), 0xccffffff));
+            if (mt.length() > 1) mountain(canvas, ridge2, parse(mt.optString(1), 0xccffffff));
+        }
+        JSONObject hz = d == null ? null : d.optJSONObject("horizon");
+        if (hz != null) horizon(canvas, hz);
+        double grain = d == null ? 0 : d.optDouble("grain", 0);
+        if (grain > 0) grain(canvas, (float) Math.min(.2, grain));
+    }
+
+    private static void glows(Canvas canvas, Paint p, JSONArray glows) {
         if (glows != null) for (int i = 0; i < glows.length(); i++) {
             JSONObject o = glows.optJSONObject(i);
             if (o == null) continue;
@@ -291,17 +305,6 @@ final class RayWallpaper {
             canvas.drawCircle(0, 0, rx, p);
             canvas.restore();
         }
-        JSONArray mt = d == null ? null : d.optJSONArray("mountains");
-        if (mt != null) {
-            float[][] ridge = {{.40f, .86f}, {.60f, .44f}, {.72f, .55f}, {.86f, .53f}, {.96f, .62f}, {1.05f, .56f}};
-            float[][] ridge2 = {{.30f, .95f}, {.48f, .62f}, {.62f, .70f}, {.80f, .64f}, {1.0f, .8f}};
-            mountain(canvas, ridge, parse(mt.optString(0), 0xccffffff));
-            if (mt.length() > 1) mountain(canvas, ridge2, parse(mt.optString(1), 0xccffffff));
-        }
-        JSONObject hz = d == null ? null : d.optJSONObject("horizon");
-        if (hz != null) horizon(canvas, hz);
-        double grain = d == null ? 0 : d.optDouble("grain", 0);
-        if (grain > 0) grain(canvas, (float) Math.min(.2, grain));
     }
 
     /**

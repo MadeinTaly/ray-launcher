@@ -30,10 +30,6 @@ final class RayAmbient {
         return c.getSharedPreferences(DimService.PREFS, Context.MODE_PRIVATE).getBoolean(PREF, false);
     }
 
-    static boolean asked(Context c) {
-        return c.getSharedPreferences(DimService.PREFS, Context.MODE_PRIVATE).contains(PREF);
-    }
-
     static void set(Context c, boolean on) {
         c.getSharedPreferences(DimService.PREFS, Context.MODE_PRIVATE).edit().putBoolean(PREF, on).apply();
     }

@@ -1,14 +1,11 @@
 package dev.raylauncher;
 
-import android.content.res.AssetManager;
 import android.os.Handler;
 import android.os.Looper;
 
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -18,31 +15,25 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.Locale;
 import java.util.concurrent.Semaphore;
 
 /**
- * Minimal HTTP server for the phone remote, local network only. Serves the remote page (assets/remote.html)
+ * Minimal HTTP server for the phone remote, local network only. Serves the remote page (assets/ray.html)
  * and a tiny JSON API; every API call must carry the pairing key (header X-Key) from the QR code.
  *
  *   GET  /               the remote page (the key travels in the URL fragment, never sent to the server by the browser)
- *   GET  /remote.css     its stylesheet (Tailwind, compiled at development time, see web/)
  *   GET  /api/info       {"name":..,"model":..,"type":"projector|tv|tablet|phone"} to label the device in the phone app
  *   GET  /api/state      current values
  *   POST /api/set        {"red":0-100,"bright":5-100,"temp":1000-6500,"on":true|false}, any subset
- *   GET  /api/schedule   {"enabled":bool,"value":<dayrhythm value>,"resolved":<Slot[] or {mon:[..],..}>}
+ *   GET  /api/schedule   {"enabled":bool,"value":<editor value>,"resolved":<Slot[] or {mon:[..],..}>}
  *   POST /api/schedule   {"enabled":bool,"value":..,"resolved":..}  (older {"enabled","slots":[..]} still accepted)
- *   GET  /api/audio      audio effects: {"supported":bool,"enabled":bool,"volume":{"level","max"},"eq":..,"bass":..,"virt":..,"loud":..} (null = not available)
- *   POST /api/audio      {"enabled":bool,"volume":n,"bands":[mB..],"preset":n,"bass":0-1000,"virt":0-1000,"loud":0-1500,"reset":true}, any subset
- *   GET  /api/days       saved days: [{"name":..,"slots":[..]}]
- *   POST /api/days       {"name":..,"slots":[..]} saves or replaces a day; {"name":..,"delete":true} deletes it
  *   POST /api/pair/start   no key: shows a 4-digit code on the TV for 120 s -> {"ok":true,"shown":bool}; 429 if called within 3 s
  *   POST /api/pair/finish  {"pin":"1234"}, no key -> {"k":<pairing key>}; else 403 {"error":"pin|closed|locked"}, see docs/PROTOCOL.md
  *   POST /api/skin       a skin package (.zip body, up to 20 MB, docs/SKIN_FORMAT.md): installed under getExternalFilesDir("skins")
  *   POST /api/wallpaper  an image body (jpeg/png/webp, up to 15 MB): the TV wallpaper; ?reset=1 restores the default
  *   GET  /skins/<id>/remote.webp, /skins/<id>/preview.webp   art of a listed skin (no key)
  *
- * Loopback connections (the phone app's WebView) also get the app page (/app.html, its artwork) and AppApi.
+ * Loopback connections (the phone app's WebView) also get AppApi (the connect screen: devices, pairing).
  */
 final class RemoteServer extends Thread {
     static final int PORT = 8766;
@@ -53,25 +44,10 @@ final class RemoteServer extends Thread {
     private final java.util.Set<Socket> connections = java.util.Collections.newSetFromMap(
             new java.util.concurrent.ConcurrentHashMap<Socket, Boolean>());
 
-    /** Static files for "add to home screen" (manifest and icons) and the page's scripts. */
-    private static final java.util.Map<String, String> STATIC = new java.util.HashMap<>();
-
-    /** The phone app's own page and artwork, served on loopback only. */
-    private static final java.util.Map<String, String> APP = new java.util.HashMap<>();
-
-    static {
-        STATIC.put("/manifest.webmanifest", "application/manifest+json");
-        STATIC.put("/card.svg", "image/svg+xml");
-        STATIC.put("/icon-192.png", "image/png");
-        STATIC.put("/icon-512.png", "image/png");
-        STATIC.put("/apple-touch-icon.png", "image/png");
-        // phone remote backgrounds, one per skin (assets/remote)
-        APP.put("/app.html", "text/html; charset=utf-8");
-    }
-
     private final DimService service;
-    private final AssetManager assets;
+    private final RemoteAssets assets;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final RemotePairing pairing;
     private volatile ServerSocket socket;
     /** true: all interfaces (LAN remote); false: loopback only (the phone app's own WebView). */
     final boolean lan;
@@ -80,7 +56,8 @@ final class RemoteServer extends Thread {
         super("ray-remote");
         this.service = service;
         this.lan = lan;
-        this.assets = service.getAssets();
+        this.assets = new RemoteAssets(service);
+        this.pairing = new RemotePairing(service, main);
         setDaemon(true);
     }
 
@@ -138,272 +115,187 @@ final class RemoteServer extends Thread {
     }
 
     private void handle(Socket c) throws IOException {
-        InputStream in = c.getInputStream();
-        String requestLine = readLine(in);
-        if (requestLine == null) return;
-        String[] parts = requestLine.split(" ");
-        if (parts.length < 2) return;
-        String method = parts[0];
-        String path = parts[1];
-        int q = path.indexOf('?');
-        String query = q >= 0 ? path.substring(q + 1) : "";
-        if (q >= 0) path = path.substring(0, q);
-
-        String key = null;
-        int length = 0;
-        java.util.Map<String, String> headers = new java.util.HashMap<>();
-        String line;
-        while ((line = readLine(in)) != null && !line.isEmpty()) {
-            if (headers.size() >= 64) throw new IOException("too many headers");
-            int colon = line.indexOf(':');
-            if (colon < 0) continue;
-            String name = line.substring(0, colon).trim().toLowerCase(Locale.ROOT);
-            String value = line.substring(colon + 1).trim();
-            headers.put(name, value);
-            if (name.equals("x-key")) key = value;
-            if (name.equals("content-length")) {
-                try {
-                    length = Integer.parseInt(value);
-                } catch (NumberFormatException e) {
-                    length = -1;
-                }
-            }
-        }
+        HttpRequest r = HttpRequest.parse(c.getInputStream());
+        if (r == null) return;
         OutputStream out = c.getOutputStream();
-        boolean loopback = c.getInetAddress().isLoopbackAddress();
-        if (method.equals("POST") && path.equals("/api/skin")) { // a zip streamed straight to disk, not buffered
-            if (!keyMatches(key)) { send(out, 403, "application/json", "{\"error\":\"pairing key\"}"); return; }
-            if (length <= 0 || length > MAX_SKIN) { send(out, 413, "application/json", "{\"error\":\"zip up to 20 MB\"}"); return; }
-            try {
-                String id = RaySkin.install(service, new BoundedInput(in, length));
-                RaySocket.stateChanged();
-                send(out, 200, "application/json", "{\"ok\":true,\"id\":" + JSONObject.quote(id) + "}");
-            } catch (IOException | RuntimeException e) {
-                send(out, 400, "application/json", "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
-            }
-            return;
-        }
-        if (method.equals("POST") && path.equals("/api/wallpaper")) {
-            if (!keyMatches(key)) { send(out, 403, "application/json", "{\"error\":\"pairing key\"}"); return; }
-            try {
-                if (query.contains("reset=1")) {
-                    if (!RayWallpaper.reset(service)) throw new IOException("cannot remove the wallpaper");
-                } else {
-                    if (length <= 0 || length > RayWallpaper.MAX_UPLOAD) { send(out, 413, "application/json", "{\"error\":\"image up to 15 MB\"}"); return; }
-                    RayWallpaper.save(service, new BoundedInput(in, length));
-                }
-                RayLauncherActivity.wallpaperChanged();
-                RaySocket.stateChanged();
-                send(out, 200, "application/json", "{\"ok\":true}");
-            } catch (IOException | RuntimeException e) {
-                send(out, 400, "application/json", "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
-            }
-            return;
-        }
-        if (length < 0 || length > MAX_BODY) {
+        if (r.post("/api/skin")) { skinUpload(out, r); return; } // a zip streamed straight to disk, not buffered
+        if (r.post("/api/wallpaper")) { wallpaperUpload(out, r); return; }
+        if (r.length < 0 || r.length > MAX_BODY) {
             send(out, 413, "text/plain", "too large");
             return;
         }
-        byte[] body = new byte[length];
-        int read = 0;
-        while (read < length) {
-            int n = in.read(body, read, length - read);
-            if (n < 0) break;
-            read += n;
-        }
+        r.readBody();
+        route(c, out, r);
+    }
 
-        if (method.equals("GET") && path.equals("/ws") && "websocket".equalsIgnoreCase(headers.get("upgrade"))) {
-            websocket(c, headers);
-        } else if (method.equals("GET") && path.equals("/media-art")) {
-            // an <img> cannot send X-Key: the key comes in the query, as k=
-            String k = null;
-            for (String pair : query.split("&")) if (pair.startsWith("k=")) k = java.net.URLDecoder.decode(pair.substring(2), "UTF-8");
-            byte[] image = RayMedia.art();
-            if (!keyMatches(k)) send(out, 403, "text/plain", "pairing key");
-            else if (image == null) send(out, 404, "text/plain", "not found");
-            else send(out, 200, "image/jpeg", image);
-        } else if (method.equals("GET") && (path.equals("/watch-art") || path.equals("/app-icon") || path.equals("/item-art"))) {
-            // <img> cannot send X-Key either: k= in the query
-            String k = null, i = "", p = "", item = "";
-            for (String pair : query.split("&")) {
-                if (pair.startsWith("k=")) k = java.net.URLDecoder.decode(pair.substring(2), "UTF-8");
-                else if (pair.startsWith("i=")) i = pair.substring(2);
-                else if (pair.startsWith("p=")) p = java.net.URLDecoder.decode(pair.substring(2), "UTF-8");
-                else if (pair.startsWith("id=")) item = java.net.URLDecoder.decode(pair.substring(3), "UTF-8");
-            }
-            byte[] image = null;
-            if (keyMatches(k)) {
-                if (path.equals("/app-icon")) image = RayHomeFeed.icon(service, p);
-                else if (path.equals("/item-art")) image = RayMedia.itemArt(service, item);
-                else try { image = RayHomeFeed.watchArt(Integer.parseInt(i)); } catch (NumberFormatException bad) { }
-            }
-            if (!keyMatches(k)) send(out, 403, "text/plain", "pairing key");
-            else if (image == null) send(out, 404, "text/plain", "not found");
-            else send(out, 200, path.equals("/app-icon") ? "image/png" : "image/jpeg", image);
-        } else if (method.equals("GET") && path.equals("/fonts/ChakraPetch-SemiBold.ttf")) { // the remote's Cinema buttons (SIL OFL), no key: a font
-            byte[] font = null;
-            try { font = assetBytes("fonts/ChakraPetch-SemiBold.ttf"); } catch (IOException missing) { }
-            if (font == null) send(out, 404, "text/plain", "not found");
-            else send(out, 200, "font/ttf", font);
-        } else if (method.equals("GET") && path.equals("/ray.apk")) {
-            sendApk(out);
-        } else if (method.equals("GET") && path.equals("/ray")) {
-            send(out, 200, "text/html; charset=utf-8", asset("ray.html"));
-        } else if (method.equals("GET") && (path.equals("/") || path.equals("/index.html"))) {
-            send(out, 200, "text/html; charset=utf-8", asset("remote.html"));
-        } else if (method.equals("GET") && path.equals("/remote.css")) {
-            send(out, 200, "text/css; charset=utf-8", asset("remote.css"));
-        } else if (method.equals("GET") && path.matches("/skins/[a-z0-9_-]{1,32}/(remote|preview)\\.webp")) {
-            String[] seg = path.split("/");
-            RaySkin skin = RaySkin.get(service, seg[2]);
-            try {
-                if (skin == null) throw new IOException();
-                String file = seg[3]; // remote.webp?m=day|night: the art of that variant
-                if (file.startsWith("remote") && query.matches("m=(day|night)")) file = skin.forMode(query.endsWith("day")).remoteFile;
-                send(out, 200, "image/webp", RaySkin.bytes(skin.open(service, file), 4 << 20));
-            } catch (IOException e) {
-                send(out, 404, "text/plain", "not found");
-            }
-        } else if (method.equals("GET") && STATIC.containsKey(path)) {
-            send(out, 200, STATIC.get(path), assetBytes(path.substring(1)));
-        } else if (method.equals("GET") && dayrhythmType(path) != null) {
-            try {
-                send(out, 200, dayrhythmType(path), assetBytes(path.substring(1)));
-            } catch (IOException e) {
-                send(out, 404, "text/plain", "not found");
-            }
-        } else if (loopback && method.equals("GET") && APP.containsKey(path)) {
-            send(out, 200, APP.get(path), assetBytes(path.substring(1)));
-        } else if (method.equals("POST") && path.equals("/api/proof")) { // no key: proves this is the paired TV, see PinGate.proof
-            String nonce = "";
-            try { nonce = new JSONObject(new String(body, 0, read, StandardCharsets.UTF_8)).optString("n"); } catch (JSONException bad) { }
-            if (!nonce.matches("[0-9a-f]{16,64}")) send(out, 400, "application/json", "{\"error\":\"nonce\"}");
-            else send(out, 200, "application/json", "{\"proof\":\"" + PinGate.proof(service.pairingKey(), nonce, c.getLocalAddress().getHostAddress()) + "\"}");
-        } else if (method.equals("POST") && path.equals("/api/pair/start")) {
-            String pin = DimService.PAIR.start(System.currentTimeMillis());
-            if (pin == null) send(out, 429, "application/json", "{\"error\":\"wait\"}");
-            else send(out, 200, "application/json", "{\"ok\":true,\"shown\":" + pinOsd(pin) + "}");
-        } else if (method.equals("POST") && path.equals("/api/pair/finish")) {
-            String guess;
-            try {
-                guess = new JSONObject(new String(body, 0, read, StandardCharsets.UTF_8)).optString("pin");
-            } catch (JSONException e) {
-                send(out, 400, "application/json", "{\"error\":\"bad json\"}");
-                return;
-            }
-            long now = System.currentTimeMillis();
-            String r = DimService.PAIR.finish(now, c.getInetAddress().getHostAddress(), guess);
-            if (!DimService.PAIR.open(now)) pinOsd(null);
-            if (r.equals("ok")) send(out, 200, "application/json", "{\"k\":" + JSONObject.quote(service.pairingKey()) + "}");
-            else send(out, 403, "application/json", "{\"error\":\"" + r + "\"}");
-        } else if (loopback && path.startsWith("/d/")) {
-            if (!keyMatches(key)) send(out, 403, "application/json", "{\"error\":\"pairing key\"}");
-            else AppApi.forward(prefs(), path, method, body, read, out);
-        } else if (path.equals("/mcp")) {
-            mcp(out, method, headers, key, body, read);
-        } else if (path.startsWith("/api/")) {
-            if (!keyMatches(key)) {
-                send(out, 403, "application/json", "{\"error\":\"pairing key\"}");
-            } else if (loopback && method.equals("GET") && path.equals("/api/app")) {
-                send(out, 200, "application/json", AppApi.app(service));
-            } else if (loopback && method.equals("GET") && path.equals("/api/discovered")) {
-                send(out, 200, "application/json", Discovery.unsaved(prefs()));
-            } else if (loopback && method.equals("GET") && path.equals("/api/devices")) {
-                send(out, 200, "application/json", AppApi.devices(prefs()));
-            } else if (loopback && method.equals("POST") && path.equals("/api/devices")) {
-                String r = null;
-                try {
-                    r = AppApi.changeDevices(prefs(), new JSONObject(AppApi.text(body, read)));
-                } catch (JSONException ignored) {
-                }
-                if (r == null) send(out, 400, "application/json", "{\"error\":\"bad request\"}");
-                else send(out, 200, "application/json", r);
-            } else if (method.equals("GET") && path.equals("/api/info")) {
-                send(out, 200, "application/json", service.infoJson());
-            } else if (method.equals("GET") && path.equals("/api/state")) {
-                send(out, 200, "application/json", service.stateJson());
-            } else if (method.equals("POST") && path.equals("/api/set")) {
-                try {
-                    JSONObject j = new JSONObject(new String(body, 0, read, StandardCharsets.UTF_8));
-                    SetTask task = new SetTask(service,
-                            j.has("red") ? j.getInt("red") : -1,
-                            j.has("bright") ? j.getInt("bright") : -1,
-                            j.has("temp") ? j.getInt("temp") : -1,
-                            j.has("on") ? (j.getBoolean("on") ? 1 : 0) : -1);
-                    main.post(task);
-                    send(out, 200, "application/json", service.stateJsonWith(task));
-                } catch (JSONException e) {
-                    send(out, 400, "application/json", "{\"error\":\"bad json\"}");
-                }
-            } else if (method.equals("GET") && path.equals("/api/schedule")) {
-                send(out, 200, "application/json", service.scheduleJson());
-            } else if (method.equals("POST") && path.equals("/api/schedule")) {
-                try {
-                    JSONObject j = new JSONObject(new String(body, 0, read, StandardCharsets.UTF_8));
-                    main.post(new ScheduleTask(service, j.optBoolean("enabled", false), j));
-                    send(out, 200, "application/json", "{\"ok\":true}");
-                } catch (JSONException e) {
-                    send(out, 400, "application/json", "{\"error\":\"bad json\"}");
-                }
-            } else if (method.equals("GET") && path.equals("/api/audio")) {
-                send(out, 200, "application/json", service.audioJson());
-            } else if (method.equals("POST") && path.equals("/api/audio")) {
-                try {
-                    AudioTask task = new AudioTask(service, new JSONObject(new String(body, 0, read, StandardCharsets.UTF_8)));
-                    main.post(task);
-                    task.await(); // answer with the state after the change
-                    send(out, 200, "application/json", service.audioJson());
-                } catch (JSONException e) {
-                    send(out, 400, "application/json", "{\"error\":\"bad json\"}");
-                }
-            } else if (method.equals("GET") && path.equals("/api/days")) {
-                send(out, 200, "application/json", service.daysJson());
-            } else if (method.equals("POST") && path.equals("/api/days")) {
-                try {
-                    JSONObject j = new JSONObject(new String(body, 0, read, StandardCharsets.UTF_8));
-                    DayTask task = new DayTask(service, j.optString("name"), j.optBoolean("delete", false),
-                            j.optJSONArray("slots"));
-                    main.post(task);
-                    send(out, 200, "application/json", "{\"ok\":true}");
-                } catch (JSONException e) {
-                    send(out, 400, "application/json", "{\"error\":\"bad json\"}");
-                }
-            } else {
-                send(out, 404, "application/json", "{\"error\":\"not found\"}");
-            }
+    private void route(Socket c, OutputStream out, HttpRequest r) throws IOException {
+        boolean loopback = c.getInetAddress().isLoopbackAddress();
+        if (r.get("/ws") && "websocket".equalsIgnoreCase(r.headers.get("upgrade"))) {
+            websocket(c, r.headers);
+        } else if (r.get("/media-art")) {
+            mediaArt(out, r);
+        } else if (r.get("/watch-art") || r.get("/app-icon") || r.get("/item-art")) {
+            listArt(out, r);
+        } else if (r.get("/fonts/ChakraPetch-SemiBold.ttf")) {
+            assets.font(out);
+        } else if (r.get("/ray.apk")) {
+            assets.apk(out);
+        } else if (r.get("/ray") || r.get("/") || r.get("/index.html")) {
+            assets.page(out);
+        } else if (r.get("/card.svg")) {
+            assets.card(out);
+        } else if (r.method.equals("GET") && r.path.matches("/skins/[a-z0-9_-]{1,32}/(remote|preview)\\.webp")) {
+            assets.skinArt(out, r.path, r.query);
+        } else if (r.post("/api/proof")) {
+            pairing.proof(out, r, c);
+        } else if (r.post("/api/pair/start")) {
+            pairing.start(out);
+        } else if (r.post("/api/pair/finish")) {
+            pairing.finish(out, r, c);
+        } else if (loopback && r.path.startsWith("/d/")) {
+            if (!keyMatches(r.key)) send(out, 403, "application/json", "{\"error\":\"pairing key\"}");
+            else AppApi.forward(prefs(), r.path, r.method, r.body, r.read, out);
+        } else if (r.path.equals("/mcp")) {
+            mcp(out, r);
+        } else if (r.path.startsWith("/api/")) {
+            api(out, r, loopback);
         } else {
             send(out, 404, "text/plain", "not found");
         }
     }
 
-    /** The pairing code on the TV screen (null hides it); the overlay belongs to the main thread. */
-    private boolean pinOsd(final String pin) {
-        final Runnable popup = DimService.pairListener; // the home screen shows its own popup while it is in front
-        if (popup != null) main.post(popup);
-        if (popup != null && pin != null) return true;
-        final boolean[] shown = new boolean[1];
-        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-        main.post(new Runnable() {
-            @Override public void run() {
-                try { shown[0] = service.pinOsd(pin); } finally { done.countDown(); }
+    private void skinUpload(OutputStream out, HttpRequest r) throws IOException {
+        if (!keyMatches(r.key)) { send(out, 403, "application/json", "{\"error\":\"pairing key\"}"); return; }
+        if (r.length <= 0 || r.length > MAX_SKIN) { send(out, 413, "application/json", "{\"error\":\"zip up to 20 MB\"}"); return; }
+        try {
+            String id = RaySkin.install(service, new BoundedInput(r.in, r.length));
+            RaySocket.stateChanged();
+            send(out, 200, "application/json", "{\"ok\":true,\"id\":" + JSONObject.quote(id) + "}");
+        } catch (IOException | RuntimeException e) {
+            send(out, 400, "application/json", "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
+        }
+    }
+
+    private void wallpaperUpload(OutputStream out, HttpRequest r) throws IOException {
+        if (!keyMatches(r.key)) { send(out, 403, "application/json", "{\"error\":\"pairing key\"}"); return; }
+        try {
+            if (r.query.contains("reset=1")) {
+                if (!RayWallpaper.reset(service)) throw new IOException("cannot remove the wallpaper");
+            } else {
+                if (r.length <= 0 || r.length > RayWallpaper.MAX_UPLOAD) { send(out, 413, "application/json", "{\"error\":\"image up to 15 MB\"}"); return; }
+                RayWallpaper.save(service, new BoundedInput(r.in, r.length));
             }
-        });
-        try { done.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        return shown[0];
+            RayLauncherActivity.wallpaperChanged();
+            RaySocket.stateChanged();
+            send(out, 200, "application/json", "{\"ok\":true}");
+        } catch (IOException | RuntimeException e) {
+            send(out, 400, "application/json", "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
+        }
+    }
+
+    private void mediaArt(OutputStream out, HttpRequest r) throws IOException {
+        // an <img> cannot send X-Key: the key comes in the query, as k=
+        String k = null;
+        for (String pair : r.query.split("&")) if (pair.startsWith("k=")) k = java.net.URLDecoder.decode(pair.substring(2), "UTF-8");
+        byte[] image = RayMedia.art();
+        if (!keyMatches(k)) send(out, 403, "text/plain", "pairing key");
+        else if (image == null) send(out, 404, "text/plain", "not found");
+        else send(out, 200, "image/jpeg", image);
+    }
+
+    /** /watch-art, /app-icon, /item-art. */
+    private void listArt(OutputStream out, HttpRequest r) throws IOException {
+        // <img> cannot send X-Key either: k= in the query
+        String k = null, i = "", p = "", item = "";
+        for (String pair : r.query.split("&")) {
+            if (pair.startsWith("k=")) k = java.net.URLDecoder.decode(pair.substring(2), "UTF-8");
+            else if (pair.startsWith("i=")) i = pair.substring(2);
+            else if (pair.startsWith("p=")) p = java.net.URLDecoder.decode(pair.substring(2), "UTF-8");
+            else if (pair.startsWith("id=")) item = java.net.URLDecoder.decode(pair.substring(3), "UTF-8");
+        }
+        byte[] image = null;
+        if (keyMatches(k)) {
+            if (r.path.equals("/app-icon")) image = RayHomeFeed.icon(service, p);
+            else if (r.path.equals("/item-art")) image = RayMedia.itemArt(service, item);
+            else try { image = RayHomeFeed.watchArt(Integer.parseInt(i)); } catch (NumberFormatException bad) { }
+        }
+        if (!keyMatches(k)) send(out, 403, "text/plain", "pairing key");
+        else if (image == null) send(out, 404, "text/plain", "not found");
+        else send(out, 200, r.path.equals("/app-icon") ? "image/png" : "image/jpeg", image);
+    }
+
+    private void api(OutputStream out, HttpRequest r, boolean loopback) throws IOException {
+        if (!keyMatches(r.key)) {
+            send(out, 403, "application/json", "{\"error\":\"pairing key\"}");
+        } else if (loopback && r.get("/api/discovered")) {
+            send(out, 200, "application/json", Discovery.unsaved(prefs()));
+        } else if (loopback && r.get("/api/devices")) {
+            send(out, 200, "application/json", AppApi.devices(prefs()));
+        } else if (loopback && r.post("/api/devices")) {
+            changeDevices(out, r);
+        } else if (r.get("/api/info")) {
+            send(out, 200, "application/json", service.infoJson());
+        } else if (r.get("/api/state")) {
+            send(out, 200, "application/json", service.stateJson());
+        } else if (r.post("/api/set")) {
+            setFilter(out, r);
+        } else if (r.get("/api/schedule")) {
+            send(out, 200, "application/json", service.scheduleJson());
+        } else if (r.post("/api/schedule")) {
+            setSchedule(out, r);
+        } else {
+            send(out, 404, "application/json", "{\"error\":\"not found\"}");
+        }
+    }
+
+    private void changeDevices(OutputStream out, HttpRequest r) throws IOException {
+        String result = null;
+        try {
+            result = AppApi.changeDevices(prefs(), new JSONObject(AppApi.text(r.body, r.read)));
+        } catch (JSONException ignored) {
+        }
+        if (result == null) send(out, 400, "application/json", "{\"error\":\"bad request\"}");
+        else send(out, 200, "application/json", result);
+    }
+
+    private void setFilter(OutputStream out, HttpRequest r) throws IOException {
+        try {
+            JSONObject j = new JSONObject(r.text());
+            SetTask task = new SetTask(service,
+                    j.has("red") ? j.getInt("red") : -1,
+                    j.has("bright") ? j.getInt("bright") : -1,
+                    j.has("temp") ? j.getInt("temp") : -1,
+                    j.has("on") ? (j.getBoolean("on") ? 1 : 0) : -1);
+            main.post(task);
+            send(out, 200, "application/json", service.stateJsonWith(task));
+        } catch (JSONException e) {
+            send(out, 400, "application/json", "{\"error\":\"bad json\"}");
+        }
+    }
+
+    private void setSchedule(OutputStream out, HttpRequest r) throws IOException {
+        try {
+            JSONObject j = new JSONObject(r.text());
+            main.post(new ScheduleTask(service, j.optBoolean("enabled", false), j));
+            send(out, 200, "application/json", "{\"ok\":true}");
+        } catch (JSONException e) {
+            send(out, 400, "application/json", "{\"error\":\"bad json\"}");
+        }
     }
 
     /** MCP over Streamable HTTP: POST one JSON-RPC message, the answer comes back as JSON (RayMcp). */
-    private void mcp(OutputStream out, String method, java.util.Map<String, String> headers, String key, byte[] body, int read) throws IOException {
-        String auth = headers.get("authorization");
+    private void mcp(OutputStream out, HttpRequest r) throws IOException {
+        String key = r.key;
+        String auth = r.headers.get("authorization");
         if (key == null && auth != null && auth.startsWith("Bearer ")) key = auth.substring(7).trim();
         if (!keyMatches(key)) { send(out, 403, "application/json", "{\"error\":\"pairing key\"}"); return; }
         if (!RayMcp.enabled(service)) {
             send(out, 403, "application/json", "{\"error\":\"MCP is off: turn it on in RAY settings on the TV\"}");
             return;
         }
-        if (!method.equals("POST")) { send(out, 405, "application/json", "{\"error\":\"POST only, no SSE stream\"}", "Allow: POST"); return; }
+        if (!r.method.equals("POST")) { send(out, 405, "application/json", "{\"error\":\"POST only, no SSE stream\"}", "Allow: POST"); return; }
         try {
-            JSONObject reply = RayMcp.handle(service, main, new JSONObject(new String(body, 0, read, StandardCharsets.UTF_8)));
+            JSONObject reply = RayMcp.handle(service, main, new JSONObject(r.text()));
             if (reply == null) send(out, 202, "application/json", new byte[0]);
             else send(out, 200, "application/json", reply.toString());
         } catch (JSONException e) {
@@ -449,29 +341,6 @@ final class RemoteServer extends Thread {
         return MessageDigest.isEqual(key.getBytes(StandardCharsets.UTF_8), expected.getBytes(StandardCharsets.UTF_8));
     }
 
-    private String asset(String name) throws IOException {
-        return new String(assetBytes(name), StandardCharsets.UTF_8);
-    }
-
-    /** MIME type of a library file under /dayrhythm/ (the library's own sources), null for any other path. */
-    private static String dayrhythmType(String path) {
-        if (!path.startsWith("/dayrhythm/") || path.contains("..") || path.contains("//") || path.contains("\\")) return null;
-        if (path.endsWith(".js")) return "text/javascript; charset=utf-8";
-        if (path.endsWith(".json")) return "application/json";
-        if (path.endsWith(".css")) return "text/css; charset=utf-8";
-        return null;
-    }
-
-    private byte[] assetBytes(String name) throws IOException {
-        try (InputStream a = assets.open(name)) {
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = a.read(buf)) > 0) b.write(buf, 0, n);
-            return b.toByteArray();
-        }
-    }
-
     static void send(OutputStream out, int code, String type, String body) throws IOException {
         send(out, code, type, body.getBytes(StandardCharsets.UTF_8), null);
     }
@@ -496,32 +365,6 @@ final class RemoteServer extends Thread {
         out.write(head.getBytes(StandardCharsets.US_ASCII));
         out.write(b);
         out.flush();
-    }
-
-    /** Streams this app's own APK, so a phone can install the companion straight from the TV, offline. */
-    private void sendApk(OutputStream out) throws IOException {
-        java.io.File apk = new java.io.File(service.getApplicationInfo().sourceDir);
-        try (InputStream in = new java.io.FileInputStream(apk)) {
-            out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.android.package-archive\r\n"
-                    + "Content-Length: " + apk.length() + "\r\nContent-Disposition: attachment; filename=\"ray-launcher.apk\"\r\n"
-                    + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
-            byte[] buf = new byte[16384];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            out.flush();
-        }
-    }
-
-    /** Reads an ASCII line terminated by CRLF or LF; null at end of stream. */
-    private static String readLine(InputStream in) throws IOException {
-        StringBuilder sb = new StringBuilder();
-        int ch;
-        while ((ch = in.read()) >= 0) {
-            if (ch == '\n') return sb.toString();
-            if (ch != '\r') sb.append((char) ch);
-            if (sb.length() > 8192) throw new IOException("line too long");
-        }
-        return sb.length() > 0 ? sb.toString() : null;
     }
 
     /** At most `left` bytes of the request body, so a zip reader cannot run into the next request. */
@@ -601,7 +444,7 @@ final class RemoteServer extends Thread {
         }
     }
 
-    /** Applies audio effect changes on the main thread; the server thread can wait for it. */
+    /** Applies a volume change on the main thread; the caller can wait for it. */
     static final class AudioTask implements Runnable {
         private final DimService service;
         private final JSONObject body;
@@ -628,26 +471,6 @@ final class RemoteServer extends Thread {
                 Thread.currentThread().interrupt();
                 return false;
             }
-        }
-    }
-
-    /** Saves or deletes a named day on the main thread. */
-    static final class DayTask implements Runnable {
-        private final DimService service;
-        private final String name;
-        private final boolean delete;
-        private final JSONArray slots;
-
-        DayTask(DimService service, String name, boolean delete, JSONArray slots) {
-            this.service = service;
-            this.name = name;
-            this.delete = delete;
-            this.slots = slots;
-        }
-
-        @Override
-        public void run() {
-            if (delete) service.deleteDay(name); else service.saveDay(name, slots);
         }
     }
 

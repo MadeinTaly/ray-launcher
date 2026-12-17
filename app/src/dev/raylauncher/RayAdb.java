@@ -45,7 +45,7 @@ final class RayAdb {
         String pkg = c.getPackageName();
         try {
             if (!AdbClient.shell(PORT, "echo ok").contains("ok")) return false;
-            for (String p : new String[]{"WRITE_SECURE_SETTINGS", "DUMP", "READ_TV_LISTINGS"})
+            for (String p : new String[]{"WRITE_SECURE_SETTINGS", "READ_TV_LISTINGS"})
                 AdbClient.shell(PORT, "pm grant " + pkg + " android.permission." + p);
             AdbClient.shell(PORT, "appops set " + pkg + " GET_USAGE_STATS allow");
             AdbClient.shell(PORT, "appops set " + pkg + " SYSTEM_ALERT_WINDOW allow");

@@ -6,7 +6,7 @@
 </p>
 
 RAY is a lightweight, open-source **Android TV launcher** with a **phone companion**. It has a skin engine with
-day/night looks, a phone remote with an air mouse, a screen filter with a schedule, and device audio effects.
+day/night looks, a phone remote with an air mouse and a warm screen filter.
 It is plain Java with no Gradle, no analytics and no third-party SDKs. The network is used only on your local
 network, except for an optional weather lookup that stays off until you consent.
 
@@ -33,11 +33,12 @@ network, except for an optional weather lookup that stays off until you consent.
 - **Full access** (optional, off by default, Settings > Home): on devices whose own ADB is open, RAY uses it (on the
   device itself, see `app/src/dev/raylauncher/RayAdb.java`) to grant itself its permissions and to read the continue
   watching and suggestion lists of every app. Details in [PRIVACY.md](PRIVACY.md).
-- **Screen filter and schedule**: a warm (red) filter and dimmer drawn above every app, with brightness and
-  colour temperature, scenes, and a daily or weekly schedule with smooth transitions, applied by the TV itself.
-- **Audio effects** (where the device supports them): equalizer, bass, virtualizer and loudness on the output mix.
-- **Multiple devices**: the phone app finds TVs on the network (mDNS), keeps the ones you paired and can copy
-  settings to several of them.
+- **Screen filter**: a warm (red) filter and dimmer drawn above every app, with brightness and colour temperature,
+  scenes, and a *Night filter* with From/To times set on the TV. [MidnightBeam](https://github.com/MadeinTaly/midnightbeam) works as its
+  optional advanced module (Settings > Screen): weekly schedule and more. When it is installed on
+  the same device, the two apps keep their filter settings in step on the device itself (no network) and only one of
+  them draws the filter.
+- **Multiple devices**: the phone app finds TVs on the network (mDNS) and keeps the ones you paired.
 - **Optional weather** on the home screen, off until you accept a consent dialog (see Privacy).
 - **Optional background music** on the home screen: off by default, a switch in Settings; three CC0 tracks from
   OpenGameArt (credits in [`app/assets/music/CREDITS.txt`](app/assets/music/CREDITS.txt)).
@@ -60,7 +61,7 @@ feature described next to it.
 No Gradle and no Android SDK manager are needed, only a JDK (17), the Android build tools and an `android.jar`.
 
 ```sh
-git clone --recurse-submodules https://github.com/MadeinTaly/ray-launcher.git
+git clone https://github.com/MadeinTaly/ray-launcher.git
 cd ray-launcher
 ```
 
@@ -76,13 +77,7 @@ export ANDROID_JAR=$ANDROID_HOME/platforms/android-35/android.jar
 SIGN=0 ./build.sh     # stops at the unsigned, aligned build/aligned.apk
 ```
 
-The schedule editor library is the git submodule `vendor/dayrhythm`; if you cloned without `--recurse-submodules`
-run `git submodule update --init`. `build.sh` copies its plain ES module sources into the APK.
-
-The browser remote page is `web/remote.html`, styled with Tailwind CSS compiled at development time
-(`web/build-css.sh`, needs Node). The generated `app/assets/remote.css` is committed, so building the APK needs
-no Node. APKs signed with different keys cannot update each other: uninstall a release build before installing
-your own.
+APKs signed with different keys cannot update each other: uninstall a release build before installing your own.
 
 ### Tests
 
@@ -180,7 +175,6 @@ Full notices, also inside the app: [`app/assets/THIRD_PARTY.txt`](app/assets/THI
 |---|---|---|
 | Icons, [Lucide](https://lucide.dev) (partly from Feather) | Lucide Icons and Contributors; Cole Bemis | ISC, MIT |
 | [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library), `app/src/io/nayuki/qrcodegen`, unmodified | Project Nayuki | MIT |
-| [dayrhythm](https://github.com/MadeinTaly/dayrhythm), submodule `vendor/dayrhythm` | dayrhythm contributors | MIT |
 | Font [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) | The Chakra Petch Project Authors | SIL OFL 1.1 |
 | Font [Figtree](https://github.com/erikdkennedy/figtree) | The Figtree Project Authors | SIL OFL 1.1 |
 | Font [Instrument Sans](https://github.com/Instrument/instrument-sans) | The Instrument Sans Project Authors | SIL OFL 1.1 |
@@ -199,7 +193,7 @@ la griglia *Tutte le app*; tre temi (Orizzonte, Rivista, Lacca) con aspetto gior
 solo sui dispositivi capaci: almeno 1,8 GB di RAM, 4 core, GLES 3, e si spegne da solo se rallenta; Automatico/Acceso/Spento);
 ricerca unica anche a voce; telefono facoltativo (la TV funziona anche col solo telecomando a frecce) con schede Telecomando,
 Sul TV e Impostazioni, abbinamento con QR o codice a 4 cifre, mouse ad aria, condivisione di link verso la TV; accesso
-completo facoltativo (Impostazioni > Home); filtro schermo con programmazione, effetti audio. Nessun account, nessun
+completo facoltativo (Impostazioni > Home); filtro schermo caldo con luminosità, temperatura colore e Filtro notturno. Nessun account, nessun
 tracciamento: la rete e usata nella tua rete locale; meteo e aggiornamenti sono descritti in [PRIVACY.md](PRIVACY.md).
 Installazione, compilazione e formato delle skin sono descritti sopra e in [docs/SKIN_FORMAT.md](docs/SKIN_FORMAT.md).
 

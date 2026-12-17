@@ -77,7 +77,7 @@ def fresh_snapshot():
 
 info = http('/api/info')
 assert info['ray']['supported'] and info['ray']['protocol'] == 1
-for path in ['/api/state', '/api/audio', '/api/schedule', '/api/days']:
+for path in ['/api/state', '/api/schedule']:
     http(path)
 try:
     http('/api/state', 'invalid')
@@ -106,15 +106,14 @@ with connect() as sock:
         send(sock, request)
         ack = until(sock, 'ack', request['id'])
         assert ack['ok'] == (request['id'] in ['home', 'right']), ack
-    audio = http('/api/audio')
-    volume = audio.get('volume', {})
+    volume = snapshot.get('audio', {}).get('volume', {})
     if 'level' in volume and volume.get('max', 0) > 0:
         previous = volume['level']
         changed = previous - 1 if previous == volume['max'] else previous + 1
         try:
             send(sock, {'type': 'audio.set', 'id': 'volume', 'payload': {'volume': changed}})
             assert until(sock, 'ack', 'volume')['ok']
-            assert http('/api/audio')['volume']['level'] == changed
+            assert fresh_snapshot()['audio']['volume']['level'] == changed
         finally:
             send(sock, {'type': 'audio.set', 'id': 'volume-restore', 'payload': {'volume': previous}})
             assert until(sock, 'ack', 'volume-restore')['ok']

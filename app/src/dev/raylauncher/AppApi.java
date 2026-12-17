@@ -1,9 +1,6 @@
 package dev.raylauncher;
 
-import android.content.Context;
 import android.content.SharedPreferences;
-import android.net.Uri;
-import android.provider.Settings;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -18,19 +15,14 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * API of the phone app's own page (assets/app.html), answered only on loopback connections:
+ * API of the phone app's connect screen (assets/ray.html, #local mode), answered only on loopback connections:
  *
- *   GET  /api/app        {"overlay":bool,"accessibilityHint":bool,"accessibility":bool,"sdk":n,"version":..}
- *                        for the setup and settings screens
  *   GET  /api/discovered TVs announced on the network (mDNS, see Discovery) and not saved yet
  *   GET  /api/devices    saved devices [{"id":"host:port","name":..,"host":..,"port":..}] (keys stay in the app)
- *   POST /api/devices    {"op":"add","link":..} | {"op":"edit","id":..,"name":..,"type":..} (either) | {"op":"delete","id":..}
- *                        | {"op":"pairstart","host":..,"port":..} | {"op":"pair","host":..,"port":..,"pin":"1234","did":..,"name":..}:
+ *   POST /api/devices    {"op":"pairstart","host":..,"port":..} | {"op":"pair","host":..,"port":..,"pin":"1234","did":..,"name":..}:
  *                        the TV shows its code (POST /api/pair/start), then the code is traded for its key (POST /api/pair/finish)
  *                        and the TV saved: {"ok":true,"id":..} or {"ok":false,"error":"pin|closed|locked|wait|unreachable"}
- *                        type: projector, tv, tablet, phone, monitor or other (icon only)
- *   ANY  /d/{host:port}/api/...   forwarded to that saved device with its pairing key; for a TV that Discovery saw at
- *                        a new address the answer carries the header X-Moved-To: {newhost:port}
+ *   GET  /d/{host:port}/api/info   forwarded to that saved device with its pairing key (also after Discovery moved it)
  */
 final class AppApi {
     /** Old id -> new id of TVs found at a new address while the app runs, for pages still using the old id. */
@@ -39,28 +31,8 @@ final class AppApi {
     static void noteMoved(String oldId, String newId) {
         MOVED.put(oldId, newId);
     }
-    private static final String[] TYPES = {"projector", "tv", "tablet", "phone", "monitor", "other"};
-    private static final String[] FORWARDED = {"/api/info", "/api/state", "/api/set", "/api/schedule", "/api/days", "/api/audio"};
-
+    
     private AppApi() {
-    }
-
-    static String app(Context context) {
-        String version = "";
-        try {
-            version = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
-        } catch (Exception ignored) {
-        }
-        try {
-            return new JSONObject().put("overlay", Settings.canDrawOverlays(context))
-                    .put("accessibilityHint", Compat.needsAccessibilityHint())
-                    .put("accessibility", DimAccessibilityService.instance != null)
-                    .put("sdk", android.os.Build.VERSION.SDK_INT)
-                    .put("type", Compat.deviceType(context))
-                    .put("version", version).toString();
-        } catch (JSONException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     static String devices(SharedPreferences p) {
@@ -79,33 +51,12 @@ final class AppApi {
         return out.toString();
     }
 
-    /** Changes the device list; returns the JSON answer, null if the request is not valid. */
+    /** Starts or finishes pairing; returns the JSON answer, null if the request is not valid. */
     static String changeDevices(SharedPreferences p, JSONObject j) {
-        String op = j.optString("op"), id = j.optString("id");
-        if (op.equals("add")) {
-            String added = Devices.addLink(p, Uri.parse(j.optString("link").trim()));
-            return added == null ? null : "{\"ok\":true,\"id\":" + JSONObject.quote(added) + "}";
-        }
-        if (op.equals("pairstart") || op.equals("pair"))
-            return pair(p, op.equals("pair"), j.optString("host"), j.optInt("port", RemoteServer.PORT), j.optString("pin"),
-                    j.optString("did"), Devices.cleanName(j.optString("name", null)));
-        JSONObject d = Devices.byId(p, id);
-        if (d == null) return null;
-        if (op.equals("edit")) {
-            String n = Devices.cleanName(j.optString("name", null)), t = j.optString("type", null), did = j.optString("did", null);
-            boolean typeOk = false;
-            for (String x : TYPES) typeOk |= x.equals(t);
-            boolean didOk = did != null && did.matches("[0-9a-f]{1,32}");
-            if ((n == null || n.isEmpty()) && !typeOk && !didOk) return null;
-            if (didOk) Devices.setField(p, d.optString("host"), d.optInt("port"), "did", did);
-            if (n != null && !n.isEmpty()) Devices.rename(p, d.optString("host"), d.optInt("port"), n);
-            if (typeOk) Devices.setType(p, d.optString("host"), d.optInt("port"), t);
-        } else if (op.equals("delete")) {
-            Devices.delete(p, d.optString("host"), d.optInt("port"));
-        } else {
-            return null;
-        }
-        return "{\"ok\":true}";
+        String op = j.optString("op");
+        if (!op.equals("pairstart") && !op.equals("pair")) return null;
+        return pair(p, op.equals("pair"), j.optString("host"), j.optInt("port", RemoteServer.PORT), j.optString("pin"),
+                j.optString("did"), Devices.cleanName(j.optString("name", null)));
     }
 
     /** Pairs with a TV by the code on its screen; the JSON answer says what went wrong. */
@@ -137,7 +88,7 @@ final class AppApi {
         return "{\"ok\":false,\"error\":\"" + error + "\"}";
     }
 
-    /** Forwards /d/{host:port}/api/... to the saved device and writes its answer (502 if unreachable). */
+    /** Forwards /d/{host:port}/api/info to the saved device and writes its answer (502 if unreachable). */
     static void forward(SharedPreferences p, String path, String method, byte[] body, int length, OutputStream out)
             throws IOException {
         int slash = path.indexOf('/', 3);
@@ -149,14 +100,8 @@ final class AppApi {
         }
         String rest = slash > 3 ? path.substring(slash) : "";
         JSONObject d = Devices.byId(p, id);
-        String moved = null;
-        if (d == null && MOVED.containsKey(id)) {
-            moved = MOVED.get(id);
-            d = Devices.byId(p, moved);
-        }
-        boolean allowed = false;
-        for (String f : FORWARDED) allowed |= rest.equals(f);
-        if (d == null || !allowed || !(method.equals("GET") || method.equals("POST"))) {
+        if (d == null && MOVED.containsKey(id)) d = Devices.byId(p, MOVED.get(id));
+        if (d == null || !rest.equals("/api/info") || !method.equals("GET")) {
             RemoteServer.send(out, 404, "application/json", "{\"error\":\"not found\"}");
             return;
         }
@@ -169,7 +114,7 @@ final class AppApi {
             RemoteServer.send(out, 502, "application/json", "{\"error\":\"unreachable\"}");
             return;
         }
-        RemoteServer.send(out, (Integer) r[0], "application/json", (byte[]) r[1], moved == null ? null : "X-Moved-To: " + moved);
+        RemoteServer.send(out, (Integer) r[0], "application/json", (byte[]) r[1]);
     }
 
     /** One request to a TV: {status code, body}. */

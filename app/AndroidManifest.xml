@@ -28,12 +28,6 @@
     <!-- Optional, only if granted with adb (pm grant): lets the Enable button turn on the accessibility service
          by itself instead of sending the person to the Accessibility settings. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
-    <!-- Optional, only if granted with adb (pm grant): lets the audio effects follow players that do not announce their
-         audio session, by reading which sessions are playing from the audio service. -->
-    <uses-permission android:name="android.permission.DUMP" />
-
-    <!-- Optional audio effects (equalizer, bass, virtualizer, loudness) on the output mix, where the device supports them. -->
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Optional, granted in Settings (Usage access) or with adb (appops set dev.raylauncher GET_USAGE_STATS allow):
          tells the phone companion which app is on screen. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
@@ -100,6 +94,12 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- Filter settings shared with MidnightBeam (dev.midnightbeam); LinkProvider refuses any other caller. -->
+        <provider
+            android:name="dev.raylauncher.LinkProvider"
+            android:authorities="dev.raylauncher.link"
+            android:exported="true" />
 
         <!-- Controllable only by this app and from adb shell / root (shell holds DUMP), not by other apps. -->
         <service

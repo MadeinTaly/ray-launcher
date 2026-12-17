@@ -21,15 +21,8 @@ FDROID=${FDROID:-}  # FDROID=1: leave the updater out of the manifest; default o
 OUT=${OUT:-build}
 APK=${APK:-ray-launcher.apk}
 
-if [ ! -f vendor/dayrhythm/src/index.js ]; then
-    echo "vendor/dayrhythm is missing: run 'git submodule update --init' first" >&2
-    exit 1
-fi
-
-rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/assets/dayrhythm"
-# the page loads the library's plain ES modules (no build, nothing minified)
+rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/assets"
 cp -r app/assets/* "$OUT/assets/"
-cp -r vendor/dayrhythm/src "$OUT/assets/dayrhythm/src"
 
 javac -source 8 -target 8 -nowarn -Xlint:-options -bootclasspath "$ANDROID_JAR" -d "$OUT/classes" \
     $(find app/src -name '*.java')

@@ -92,27 +92,6 @@ final class Devices {
         p.edit().putString(PREF, a.toString()).apply();
     }
 
-    /** Kind of device, for its icon only (see AppApi). */
-    static void setType(SharedPreferences p, String host, int port, String type) {
-        JSONArray a = load(p);
-        int i = find(a, host, port);
-        if (i < 0) return;
-        try {
-            a.getJSONObject(i).put("type", type);
-        } catch (JSONException e) {
-            throw new IllegalStateException(e);
-        }
-        p.edit().putString(PREF, a.toString()).apply();
-    }
-
-    static void delete(SharedPreferences p, String host, int port) {
-        JSONArray a = load(p);
-        int i = find(a, host, port);
-        if (i < 0) return;
-        a.remove(i);
-        p.edit().putString(PREF, a.toString()).apply();
-    }
-
     /** JSON object of the device with this "host:port" id, or null. */
     static JSONObject byId(SharedPreferences p, String id) {
         int c = id.lastIndexOf(':');

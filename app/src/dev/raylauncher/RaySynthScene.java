@@ -39,36 +39,6 @@ final class RaySynthScene extends GLSurfaceView {
     private static final int STARS = 200;
     private static final long FRAME_NS = 33000000L;
     private static final float TWO_PI = (float) (Math.PI * 2);
-    private static final float[] MV = {
-            0, 0, -0.50f,          // 0 nose
-            0, 0.10f, -0.32f,      // 1 head
-            0, 0.22f, 0,           // 2 back hump
-            0, 0.16f, 0.30f,       // 3
-            0, 0.06f, 0.58f,       // 4
-            0, 0.02f, 0.72f,       // 5 tail root
-            0.30f, 0.03f, -0.42f,  // 6 shoulder
-            0.62f, 0.05f, -0.30f,  // 7 leading edge
-            1.05f, 0.10f, 0.12f,   // 8 wing tip
-            0.72f, 0.04f, 0.25f,   // 9 trailing edge
-            0.40f, 0.04f, 0.42f,   // 10
-            0.16f, 0.05f, 0.60f,   // 11
-            0.17f, 0.17f, -0.20f,  // 12 body ridge
-            0.22f, 0.15f, 0.15f,   // 13
-            0.12f, 0.10f, 0.45f,   // 14
-            0.50f, 0.09f, -0.08f,  // 15 wing mid
-            0.55f, 0.08f, 0.05f,   // 16
-            0.07f, 0.04f, -0.52f,  // 17 cephalic fin, inner base
-            0.20f, -0.04f, -1.00f, // 18 fin tip
-            0.16f, 0.09f, -0.66f,  // 19 fin top
-            0.03f, 0.02f, 0.72f,   // 20 tail side
-            0, 0, 1.7f};           // 21 tail end
-    private static final int[] MT = {
-            1, 12, 2, 2, 12, 13, 2, 13, 3, 3, 13, 14, 3, 14, 4,
-            1, 6, 12, 12, 6, 15, 12, 15, 13, 13, 15, 16, 13, 16, 14,
-            14, 16, 10, 14, 10, 11, 14, 11, 4,
-            6, 7, 15, 7, 8, 15, 15, 8, 16, 16, 8, 9, 16, 9, 10,
-            0, 17, 1, 17, 19, 1, 17, 18, 19, 6, 18, 19, 6, 19, 1,
-            4, 11, 5, 5, 11, 20, 5, 20, 21};
 
     private final float[] cSkyTop, cSkyHor, cSunTop, cSunBot, cMtn, cGrid;
     private final boolean day;
@@ -168,7 +138,6 @@ final class RaySynthScene extends GLSurfaceView {
         boolean ok, wide;
         int pSky, pSun, pGlow, pStar, pLine;
         int skXf, skTop, skHor, skH, snXf, snTop, snBot, snMoon, glXf, glCol, stPh, lP, lOff, lCol, lFade;
-        int fP, fOff, fFog, mXf, mAn, mEd, mAl;
         int quadVbo, starVbo, mtnVbo, gridVbo, mtnV, gridHV, gridLV;
         final float[] proj = new float[16];
         final float[] mz = new float[2 * CHUNKS];
@@ -241,25 +210,48 @@ final class RaySynthScene extends GLSurfaceView {
         }
 
         @Override public void onDrawFrame(GL10 gl) {
-            long now = System.nanoTime();
-            float dt = 0f;
-            if (!still) {
-                long wait = FRAME_NS - (now - lastNs);
-                if (wait > 0) {
-                    try {
-                        Thread.sleep(wait / 1000000L, (int) (wait % 1000000L));
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                    now = System.nanoTime();
-                }
-                if (lastNs != 0) watch(now - lastNs);
-                dt = Math.min(0.05f, (now - lastNs) / 1e9f);
-                lastNs = now;
-            }
+            float dt = still ? 0f : frameDelta();
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
             if (!ok) return;
 
+            advance(dt);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, quadVbo);
+            GLES20.glEnableVertexAttribArray(0);
+            GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, 0);
+
+            drawSky();
+            GLES20.glEnable(GLES20.GL_BLEND);
+            if (!day) drawStars();
+            drawSun();
+
+            // mountains + grid, optional wide low-alpha pass first as fake glow
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
+            GLES20.glUseProgram(pLine);
+            GLES20.glUniformMatrix4fv(lP, 1, false, proj, 0);
+            if (wide) lines(2f, 0.3f);
+            lines(1f, 1f);
+            GLES20.glDisableVertexAttribArray(0);
+        }
+
+        /** Holds the 30 fps cap and returns the seconds since the last frame. */
+        private float frameDelta() {
+            long now = System.nanoTime();
+            long wait = FRAME_NS - (now - lastNs);
+            if (wait > 0) {
+                try {
+                    Thread.sleep(wait / 1000000L, (int) (wait % 1000000L));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                now = System.nanoTime();
+            }
+            if (lastNs != 0) watch(now - lastNs);
+            float dt = Math.min(0.05f, (now - lastNs) / 1e9f);
+            lastNs = now;
+            return dt;
+        }
+
+        private void advance(float dt) {
             for (int c = 0; c < mz.length; c++) {
                 mz[c] += SPEED * dt;
                 if (mz[c] > RECYCLE) mz[c] -= CHUNKS * TILE;
@@ -269,11 +261,9 @@ final class RaySynthScene extends GLSurfaceView {
             flapPh = (flapPh + 1.3f * dt) % TWO_PI;
             bobPh = (bobPh + 0.9f * dt) % TWO_PI;
             rollPh = (rollPh + 0.55f * dt) % TWO_PI;
+        }
 
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, quadVbo);
-            GLES20.glEnableVertexAttribArray(0);
-            GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, 0);
-
+        private void drawSky() {
             GLES20.glDisable(GLES20.GL_BLEND);
             GLES20.glUseProgram(pSky);
             GLES20.glUniform4f(skXf, 0f, 0f, 1f, 1f);
@@ -281,23 +271,22 @@ final class RaySynthScene extends GLSurfaceView {
             GLES20.glUniform3f(skHor, cSkyHor[0], cSkyHor[1], cSkyHor[2]);
             GLES20.glUniform1f(skH, HORIZON);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        }
 
-            GLES20.glEnable(GLES20.GL_BLEND);
+        private void drawStars() {
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
+            GLES20.glUseProgram(pStar);
+            GLES20.glUniform1f(stPh, tw);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, starVbo);
+            GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 12, 0);
+            GLES20.glEnableVertexAttribArray(1);
+            GLES20.glVertexAttribPointer(1, 1, GLES20.GL_FLOAT, false, 12, 8);
+            GLES20.glDrawArrays(GLES20.GL_POINTS, 0, STARS);
+            GLES20.glDisableVertexAttribArray(1);
+        }
 
-            // stars
-            if (!day) {
-                GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
-                GLES20.glUseProgram(pStar);
-                GLES20.glUniform1f(stPh, tw);
-                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, starVbo);
-                GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 12, 0);
-                GLES20.glEnableVertexAttribArray(1);
-                GLES20.glVertexAttribPointer(1, 1, GLES20.GL_FLOAT, false, 12, 8);
-                GLES20.glDrawArrays(GLES20.GL_POINTS, 0, STARS);
-                GLES20.glDisableVertexAttribArray(1);
-            }
-
-            // sun glow, then sun
+        /** Sun glow, then sun. */
+        private void drawSun() {
             float sunY = HORIZON + sunR + 0.07f;
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, quadVbo);
             GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, 0);
@@ -314,14 +303,6 @@ final class RaySynthScene extends GLSurfaceView {
             GLES20.glUniform3f(snBot, cSunBot[0], cSunBot[1], cSunBot[2]);
             GLES20.glUniform1f(snMoon, day ? 0f : 1f);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-
-            // mountains + grid, optional wide low-alpha pass first as fake glow
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
-            GLES20.glUseProgram(pLine);
-            GLES20.glUniformMatrix4fv(lP, 1, false, proj, 0);
-            if (wide) lines(2f, 0.3f);
-            lines(1f, 1f);
-            GLES20.glDisableVertexAttribArray(0);
         }
 
         void lines(float width, float k) {
@@ -348,19 +329,6 @@ final class RaySynthScene extends GLSurfaceView {
             GLES20.glDrawArrays(GLES20.GL_LINES, 0, gridHV);
             GLES20.glUniform3f(lOff, 0f, -EYE, 0f);
             GLES20.glDrawArrays(GLES20.GL_LINES, gridHV, gridLV);
-        }
-
-        int facet(float[] d, int o, int side, float[] hh, int ax, int az, int bx, int bz, int cx, int cz, float jit) {
-            int nx = SEGX + 1;
-            float h = (hh[az * nx + ax] + hh[bz * nx + bx] + hh[cz * nx + cx]) / 3f;
-            float t = Math.min(1f, Math.max(0f, h / 5f + (jit - 0.5f) * 0.25f));
-            float cr = (27f + 31f * t) / 255f, cg = (16f + 12f * t) / 255f, cb = (64f + 56f * t) / 255f;
-            int[] ix = {ax, bx, cx}, iz = {az, bz, cz};
-            for (int k = 0; k < 3; k++) {
-                o = vtx(d, o, side, ix[k], iz[k], hh);
-                d[o++] = cr; d[o++] = cg; d[o++] = cb;
-            }
-            return o;
         }
 
         float[] buildStars() {

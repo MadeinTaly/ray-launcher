@@ -2,98 +2,72 @@ package dev.raylauncher;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.BroadcastReceiver;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.Outline;
-import android.view.ViewOutlineProvider;
 import android.widget.HorizontalScrollView;
-import android.graphics.drawable.StateListDrawable;
-import android.widget.ListView;
-import java.util.HashMap;
+import android.widget.ScrollView;
 import android.util.DisplayMetrics;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.app.AlertDialog;
 import android.provider.Settings;
 
 import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-
-import io.nayuki.qrcodegen.QrCode;
 
 public class RayLauncherActivity extends Activity implements View.OnClickListener, View.OnFocusChangeListener, Runnable {
     private static final int REQUEST_WATCH_HISTORY_PERMISSION = 203;
     private static final String READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS";
     private int BG;
-    private int TEXT;
-    private int MUTED;
-    private static volatile RayLauncherActivity active;
-    private static volatile List<AppEntry> cachedApps = Collections.emptyList();
+    int TEXT;
+    int MUTED;
+    static volatile RayLauncherActivity active;
 
-    private final Handler main = new Handler(Looper.getMainLooper());
+    final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService watchHistoryWorker = Executors.newSingleThreadExecutor();
-    private final ExecutorService appLoader = Executors.newSingleThreadExecutor();
-    private int appsGeneration;
-    private boolean appsLoaded;
-    private final ArrayList<AppEntry> apps = new ArrayList<>();
+    final AppCatalog catalog = new AppCatalog(this);
     private final ArrayList<View> appViews = new ArrayList<>();
-    private SharedPreferences prefs;
+    SharedPreferences prefs;
     private RaySkin skin;
-    private TextView status;
-    private View focusedApp;
-    /** Focusable views and their rectangle (fractions of the screen), for explicit D-pad routes. */
-    private final HashMap<View, float[]> spots = new HashMap<>();
+    private AppArt art;
+    View focusedApp;
+    private final FocusRoutes routes = new FocusRoutes();
     private Object heroItem;
     private long lastMinute = -1;
-    private final HashMap<String, Bitmap> blurCache = new HashMap<>();
     private FrameLayout root;
     private FrameLayout cardLayer;
     /** One dp of the 1280x720 reference, in pixels. */
-    private float unit = 1;
+    float unit = 1;
     private RayStockHero stockHero;
     private TextView clock, dateView, vpnBadge, weatherView;
     private final ExecutorService weatherWorker = Executors.newSingleThreadExecutor();
-    private final Runnable weatherUpdate = new Runnable() { @Override public void run() { updateWeather(); } };
+    final Runnable weatherUpdate = new Runnable() { @Override public void run() { updateWeather(); } };
     /** Every 30 min (and on resume): fetch off the UI thread, then repaint. RayWeather.refresh skips a fresh cache. */
     private final Runnable weatherTick = new Runnable() {
         @Override public void run() {
@@ -102,9 +76,6 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
             main.postDelayed(this, 30 * 60 * 1000L);
         }
     };
-    private final HashSet<View> freeHoriz = new HashSet<>();
-    private final HashMap<String, Integer> tints = new HashMap<>();
-    private final HashMap<String, Boolean> blanks = new HashMap<>();
     private boolean homeFocused;
     private long wpStamp = -1;
     private int wpGeneration;
@@ -112,10 +83,11 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
     private LinearLayout connectPanel;
     private RayBackdrop backdrop;
     private RaySynthScene scene;
-    private AlertDialog showingDialog;
+    AlertDialog showingDialog;
+    final HomeDialogs dialogs = new HomeDialogs(this);
+    private final PairingDialog pairing = new PairingDialog(this);
     private boolean dayMode;
-    private RayGlobalControl.Pointer pointer;
-    private View pointedView;
+    RayGlobalControl.Pointer pointer;
     private String category = "home";
     private String appSearch = "";
     private int searchHits;
@@ -153,24 +125,24 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
     @Override
     protected void onResume() {
         super.onResume();
-        DimService.pairListener = pairWindow;
+        DimService.pairListener = pairing.pairWindow;
         if (scene != null) scene.onResume();
         if ((scene != null) != (skin != null && skin.scene != null && RayGraphics.animated(this) && RaySynthScene.supported(this))) { recreate(); return; } // changed in Settings, or found too slow
         active = this;
         if (skin != null && (!current(this).equals(skin.id) || RayDayNight.isDay(this) != dayMode)) { recreate(); return; } // changed in the settings screen
         if (wpStamp != RayWallpaper.stamp(this)) applyWallpaper();
-        refreshApps();
+        catalog.refresh();
         run();
         root.post(afterFirstFrame);
         if (getIntent().getBooleanExtra("manage", false)) { // asked by the settings screen
             getIntent().removeExtra("manage");
-            showManageApps();
+            dialogs.showManageApps();
         }
         if (getIntent().getBooleanExtra("pair", false)) { // asked by the settings screen
             String hint = getIntent().getStringExtra("pairHint");
             getIntent().removeExtra("pair");
             getIntent().removeExtra("pairHint");
-            showPairingDialog(hint);
+            pairing.show(hint);
         }
     }
 
@@ -178,31 +150,42 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
     static JSONObject debugHome() throws org.json.JSONException {
         RayLauncherActivity a = active;
         if (a == null) return new JSONObject().put("active", false);
-        JSONArray row = new JSONArray();
-        for (View v : a.appViews) {
-            Object tag = v.getTag();
-            row.put(tag instanceof RayWatchHistory.Entry ? "watch:" + ((RayWatchHistory.Entry) tag).title + " (" + ((RayWatchHistory.Entry) tag).packageName + ")" : String.valueOf(tag));
-        }
+        JSONArray row = a.debugRow();
         View f = a.getCurrentFocus();
         if (a.category.equals("search")) row.put("searched:" + (a.appSearch.isEmpty() ? "no" : "yes"));
         Object focus = f == null ? null : f.getTag();
-        JSONArray labels = new JSONArray(); // texts and the phone pill, in pixels of a 1080p screen
-        float k = 1920f / Math.max(1, a.root.getWidth());
+        JSONArray labels = a.debugLabels();
+        return new JSONObject().put("labels", labels).put("active", true).put("skin", a.skin.id).put("layout", a.skin.layout).put("day", a.dayMode)
+                .put("category", a.category).put("apps", a.catalog.apps.size()).put("watch", a.watchHistory.size()).put("row", row)
+                .put("focus", focus == null ? "none" : focus instanceof RayWatchHistory.Entry ? "watch:" + ((RayWatchHistory.Entry) focus).title : String.valueOf(focus))
+                .put("focusIndex", a.appViews.indexOf(f)).put("stage", a.heroItem == null ? "none" : a.heroItem instanceof AppEntry ? ((AppEntry) a.heroItem).name : String.valueOf(a.heroItem))
+                .put("dialog", a.showingDialog != null && a.showingDialog.isShowing())
+                .put("pairOpen", a.pairing.isOpen()).put("scene", a.scene != null).put("connectVisible", a.connectPanel != null && a.connectPanel.getVisibility() == View.VISIBLE);
+    }
+
+    private JSONArray debugRow() {
+        JSONArray row = new JSONArray();
+        for (View v : appViews) {
+            Object tag = v.getTag();
+            row.put(tag instanceof RayWatchHistory.Entry ? "watch:" + ((RayWatchHistory.Entry) tag).title + " (" + ((RayWatchHistory.Entry) tag).packageName + ")" : String.valueOf(tag));
+        }
+        return row;
+    }
+
+    /** Texts and the phone pill, in pixels of a 1080p screen. */
+    private JSONArray debugLabels() {
+        JSONArray labels = new JSONArray();
+        float k = 1920f / Math.max(1, root.getWidth());
         ArrayList<View> shown = new ArrayList<>();
-        for (int i = 0; i < a.root.getChildCount(); i++) shown.add(a.root.getChildAt(i));
-        for (int i = 0; a.cardLayer != null && i < a.cardLayer.getChildCount(); i++) shown.add(a.cardLayer.getChildAt(i));
+        for (int i = 0; i < root.getChildCount(); i++) shown.add(root.getChildAt(i));
+        for (int i = 0; cardLayer != null && i < cardLayer.getChildCount(); i++) shown.add(cardLayer.getChildAt(i));
         for (View v : shown) {
-            if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0 || !(v instanceof TextView && ((TextView) v).getText().length() > 0 || v == a.connectPanel)) continue;
+            if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0 || !(v instanceof TextView && ((TextView) v).getText().length() > 0 || v == connectPanel)) continue;
             int[] at = new int[2];
             v.getLocationInWindow(at);
             labels.put(new JSONArray().put(Math.round(at[0] * k)).put(Math.round(at[1] * k)).put(Math.round((at[0] + v.getWidth()) * k)).put(Math.round((at[1] + v.getHeight()) * k)));
         }
-        return new JSONObject().put("labels", labels).put("active", true).put("skin", a.skin.id).put("layout", a.skin.layout).put("day", a.dayMode)
-                .put("category", a.category).put("apps", a.apps.size()).put("watch", a.watchHistory.size()).put("row", row)
-                .put("focus", focus == null ? "none" : focus instanceof RayWatchHistory.Entry ? "watch:" + ((RayWatchHistory.Entry) focus).title : String.valueOf(focus))
-                .put("focusIndex", a.appViews.indexOf(f)).put("stage", a.heroItem == null ? "none" : a.heroItem instanceof AppEntry ? ((AppEntry) a.heroItem).name : String.valueOf(a.heroItem))
-                .put("dialog", a.showingDialog != null && a.showingDialog.isShowing())
-                .put("pairOpen", a.pairDialog != null).put("scene", a.scene != null).put("connectVisible", a.connectPanel != null && a.connectPanel.getVisibility() == View.VISIBLE);
+        return labels;
     }
 
     /** Nothing here shows on the first picture of the home: it waits for it, the start is what people feel. */
@@ -242,14 +225,14 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         super.onNewIntent(intent);
         setIntent(intent);
         requestHome();
-        refreshApps();
+        catalog.refresh();
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_WATCH_HISTORY_PERMISSION && grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED) refreshApps();
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED) catalog.refresh();
     }
 
     /** True when the system question is now on screen. */
@@ -272,14 +255,14 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
     protected void onPause() {
         DimService.pairListener = null;
         if (scene != null) scene.onPause();
-        if (pairDialog != null) pairDialog.dismiss();
+        pairing.dismiss();
         if (active == this) active = null;
         if (root != null) root.removeCallbacks(afterFirstFrame);
         RayAmbient.stop();
         RayDebug.detach();
         main.removeCallbacks(this);
         main.removeCallbacks(weatherTick);
-        appsGeneration++;
+        catalog.cancel();
         unregisterPackageChanges();
         RaySocket.stateChanged();
         super.onPause();
@@ -290,10 +273,10 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         if (showingDialog != null) showingDialog.dismiss();
         if (backdrop != null) backdrop.release();
         watchHistoryRequest++;
-        appsGeneration++;
+        catalog.cancel();
         main.removeCallbacksAndMessages(null);
         watchHistoryWorker.shutdownNow();
-        appLoader.shutdownNow();
+        catalog.shutdown();
         wallpaperWorker.shutdownNow();
         weatherWorker.shutdownNow();
         wpGeneration++;
@@ -306,6 +289,7 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         RaySkin base = RaySkin.get(this, prefs.getString("ray_skin", RaySkin.DEFAULT)); // unknown or removed ("classic", "chiaro"): the default
         if (base == null) base = RaySkin.get(this, RaySkin.DEFAULT);
         skin = base.forMode(dayMode); // its day or night variant (day/night follows ray_daynight)
+        art = new AppArt(skin);
         root = new FrameLayout(this);
         backdrop = new RayBackdrop(this);
         root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
@@ -323,105 +307,10 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         lp.leftMargin = Math.round(width * r[0]);
         lp.topMargin = Math.round(height * r[1]);
         parent.addView(view, lp);
-        if (view.isFocusable()) spot(view, r);
+        if (view.isFocusable()) routes.spot(view, r);
     }
 
-    private void spot(View view, float[] rect) {
-        if (view.getId() == View.NO_ID) view.setId(View.generateViewId());
-        spots.put(view, rect);
-    }
-
-    /**
-     * D-pad routes by geometry instead of the framework's guess: the nearest focusable view in each direction,
-     * the vertical or horizontal offset weighted so that rows stay rows. No neighbour: the view keeps the focus.
-     */
-    private void wireFocus() {
-        ArrayList<View> list = new ArrayList<>();
-        for (View v : spots.keySet()) if (v.getVisibility() != View.GONE) list.add(v);
-        for (View v : list) {
-            float[] a = spots.get(v);
-            float cx = (a[0] + a[2] / 2) * 16, cy = (a[1] + a[3] / 2) * 9;
-            View[] best = new View[4]; // up, down, left, right
-            float[] score = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
-            for (View o : list) {
-                if (o == v) continue;
-                float[] b = spots.get(o);
-                float dx = (b[0] + b[2] / 2) * 16 - cx, dy = (b[1] + b[3] / 2) * 9 - cy;
-                float[] cost = {-dy > .3f ? -dy + 2 * Math.abs(dx) : -1, dy > .3f ? dy + 2 * Math.abs(dx) : -1,
-                        Math.abs(dy) < 1.5f && -dx > .5f ? -dx + 3 * Math.abs(dy) : -1, Math.abs(dy) < 1.5f && dx > .5f ? dx + 3 * Math.abs(dy) : -1}; // left and right stay on their line
-                for (int d = 0; d < 4; d++) if (cost[d] >= 0 && cost[d] < score[d]) { score[d] = cost[d]; best[d] = o; }
-            }
-            v.setNextFocusUpId(best[0] == null ? v.getId() : best[0].getId());
-            v.setNextFocusDownId(best[1] == null ? v.getId() : best[1].getId());
-            if (freeHoriz.contains(v)) continue; // scrolling rows: the framework moves along them
-            v.setNextFocusLeftId(best[2] == null ? v.getId() : best[2].getId());
-            v.setNextFocusRightId(best[3] == null ? v.getId() : best[3].getId());
-        }
-    }
-    /** Package scan and icon loading run off the UI thread; a newer call drops the older result. */
-    private volatile List<String> recentlyUsed = Collections.emptyList();
-    private volatile Set<String> searchable = Collections.emptySet();
-
-    private void refreshApps() {
-        final int gen = ++appsGeneration;
-        if (!appsLoaded && apps.isEmpty() && !cachedApps.isEmpty()) applyApps(cachedApps);
-        try {
-            appLoader.execute(new Runnable() {
-                @Override public void run() {
-                    final ArrayList<AppEntry> loaded = new ArrayList<>();
-                    try {
-                        PackageManager pm = getPackageManager();
-                        Set<String> seen = new HashSet<>();
-                        addApps(pm, new Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.LEANBACK_LAUNCHER"), seen, loaded);
-                        addApps(pm, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), seen, loaded);
-                        if (RayDemo.on(RayLauncherActivity.this)) {
-                            loaded.clear();
-                            for (int i = 0; i < RayDemo.APPS.length; i++) {
-                                Drawable art = RayDemo.app(i);
-                                loaded.add(new AppEntry("demo.app" + i, RayDemo.APPS[i], art, art, 0, -1));
-                            }
-                        } else Collections.sort(loaded);
-                        // binder calls, slow on a TV box: done here, the home only reads the results
-                        recentlyUsed = usedRecently();
-                        HashSet<String> canSearch = new HashSet<>();
-                        for (AppEntry a : loaded) if (RayDemo.on(RayLauncherActivity.this) || RayMedia.canSearch(RayLauncherActivity.this, a.packageName)) canSearch.add(a.packageName);
-                        searchable = canSearch;
-                    } catch (RuntimeException failed) {
-                        return;
-                    }
-                    main.post(new Runnable() {
-                        @Override public void run() {
-                            if (gen == appsGeneration && !isFinishing() && !isDestroyed()) {
-                                appsLoaded = true;
-                                applyApps(loaded);
-                            }
-                        }
-                    });
-                }
-            });
-        } catch (java.util.concurrent.RejectedExecutionException destroyed) { }
-    }
-
-    private void applyApps(List<AppEntry> sorted) {
-        sorted = new ArrayList<>(sorted);
-        focusedApp = null;
-        apps.clear();
-        apps.addAll(sorted);
-        String recent = prefs.getString("ray_recent", "");
-        if (!recent.isEmpty()) {
-            ArrayList<AppEntry> ordered = new ArrayList<>();
-            for (String name : recent.split("\\n")) for (AppEntry app : sorted) if (app.packageName.equals(name)) ordered.add(app);
-            for (AppEntry app : sorted) if (!ordered.contains(app)) ordered.add(app);
-            apps.clear();
-            apps.addAll(ordered);
-        }
-        // published after the recent-first ordering: the companion app list reads this
-        cachedApps = Collections.unmodifiableList(new ArrayList<>(apps));
-        updateRows();
-        loadWatchHistory();
-    }
-
-    private void loadWatchHistory() {
+    void loadWatchHistory() {
         final int request = ++watchHistoryRequest;
         watchHistoryWorker.execute(new Runnable() {
             @Override public void run() {
@@ -439,7 +328,7 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
 
     private Object tileItem(View tile) {
         Object tag = tile.getTag();
-        return tag instanceof String && ((String) tag).startsWith("ph:") ? tag : tag instanceof String ? findApp((String) tag) : tag;
+        return tag instanceof String && ((String) tag).startsWith("ph:") ? tag : tag instanceof String ? catalog.find((String) tag) : tag;
     }
 
     private static String remaining(int minutes) {
@@ -452,107 +341,30 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         if (!force && item == heroItem && item != null) return;
         heroItem = item;
         if (!category.equals("home")) {
-            int n = 0;
-            for (AppEntry a : apps) if (categoryMatches(a, category)) n++;
-            boolean inside = item instanceof String && ((String) item).startsWith("ph:find:");
-            if (category.equals("search") && searchHits == 0) stockHero.showGrid(String.format(copy("No results for \u201c%s\u201d", "Non trovo \u00ab%s\u00bb"), appSearch),
-                    inside ? copy("Press OK to search inside this app", "Premi OK per cercare dentro questa app") : copy("Press OK to see all apps", "Premi OK per vedere tutte le app"));
-            else if (category.equals("search")) stockHero.showGrid("\u201c" + appSearch + "\u201d", inside ? copy("Press OK to search inside this app", "Premi OK per cercare dentro questa app") : copy("Press OK to open", "Premi OK per aprire"));
-            else stockHero.showGrid(copy("All apps", "Tutte le app"), n + " app");
+            showGridStage(item);
         } else if (item instanceof RayWatchHistory.Entry) {
             RayWatchHistory.Entry e = (RayWatchHistory.Entry) item;
-            AppEntry owner = findApp(e.packageName);
+            AppEntry owner = catalog.find(e.packageName);
             String left = e.minutesLeft > 0 ? remaining(e.minutesLeft) : "";
             String meta = (owner == null ? "" : owner.name + ", ") + (left.isEmpty() ? "" : left + ", ") + copy("press OK to continue", "premi OK per continuare");
             stockHero.show(e.artwork, e.title, meta, e.progress, 0);
         } else if (item instanceof AppEntry) {
             AppEntry a = (AppEntry) item;
-            stockHero.show(skin.scene != null ? null : stageCard(a), a.name, copy("Press OK to open. Hold OK for more", "Premi OK per aprire. Tieni premuto OK per altre opzioni"), -1, skin.scene != null ? 0 : tint(a));
+            stockHero.show(skin.scene != null ? null : art.stageCard(a), a.name, copy("Press OK to open. Hold OK for more", "Premi OK per aprire. Tieni premuto OK per altre opzioni"), -1, skin.scene != null ? 0 : art.tint(a));
         } else if ("ph:apps".equals(item)) {
             stockHero.show(null, copy("All apps", "Tutte le app"), copy("Press OK to see every app", "Premi OK per vederle tutte"), -1, 0);
-            stockHero.initial(String.valueOf(apps.size()));
+            stockHero.initial(String.valueOf(catalog.apps.size()));
         } else stockHero.show(null, "", "", -1, 0);
     }
 
-    /** The app's picture on the stage: its banner, or its icon on its colour. Cached per package. */
-    private Bitmap stageCard(AppEntry app) {
-        Bitmap cached = blurCache.get(app.packageName);
-        if (cached != null) return cached;
-        int cw = 640, chh = 360;
-        Bitmap card = Bitmap.createBitmap(cw, chh, Bitmap.Config.RGB_565);
-        Canvas c = new Canvas(card);
-        c.drawColor(mix(tint(app), Color.BLACK, .35f));
-        Drawable d = app.banner != null && !blank(app) ? app.banner : app.icon;
-        if (d != null) {
-            boolean banner = d == app.banner;
-            int dw = Math.max(1, d.getIntrinsicWidth()), dh = Math.max(1, d.getIntrinsicHeight());
-            float k = banner ? Math.max((float) cw / dw, (float) chh / dh) : chh * .5f / Math.max(dw, dh);
-            int bw = Math.round(dw * k), bh = Math.round(dh * k);
-            Rect shared = d.copyBounds(); // the card on the row draws this same drawable
-            d.setBounds((cw - bw) / 2, (chh - bh) / 2, (cw + bw) / 2, (chh + bh) / 2);
-            d.draw(c);
-            d.setBounds(shared);
-        }
-        if (blurCache.size() > 6) blurCache.clear();
-        blurCache.put(app.packageName, card);
-        return card;
-    }
-
-    private static final class CardView extends FrameLayout {
-        float progress = -1;
-        private boolean glow;
-        private RaySkin stockSkin;
-        private float u;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF box = new RectF();
-
-        CardView(Context c, RaySkin skin, float unit) {
-            super(c);
-            setWillNotDraw(false);
-            stockSkin = skin;
-            u = unit;
-            final float r = skin.cardRadius * unit;
-            if (Build.VERSION.SDK_INT >= 28) { setOutlineSpotShadowColor(skin.ring); setOutlineAmbientShadowColor(skin.ring); }
-            setClipToOutline(true);
-            setOutlineProvider(new ViewOutlineProvider() {
-                @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
-            });
-        }
-
-        void setFocusLook(boolean focused) {
-            glow = focused;
-            setElevation(focused ? 18 * u : 0);
-            setAlpha(focused ? 1f : stockSkin.dim);
-            invalidate();
-        }
-
-        @Override protected void dispatchDraw(Canvas canvas) {
-            super.dispatchDraw(canvas);
-            if (progress >= 0) {
-                float bar = 5 * u, w = getWidth(), h = getHeight();
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(Color.argb(110, 0, 0, 0));
-                canvas.drawRect(0, h - bar, w, h, paint);
-                paint.setColor(stockSkin.ring);
-                canvas.drawRect(0, h - bar, w * Math.min(1f, progress), h, paint);
-            }
-            if (glow) {
-                float rw = stockSkin.ringDp * u, r = stockSkin.cardRadius * u;
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(rw);
-                paint.setColor(stockSkin.ring);
-                if (stockSkin.cubeA != 0) paint.setShader(new android.graphics.LinearGradient(0, getHeight(), getWidth(), 0, stockSkin.cubeA, stockSkin.cubeB, android.graphics.Shader.TileMode.CLAMP));
-                box.set(rw / 2, rw / 2, getWidth() - rw / 2, getHeight() - rw / 2);
-                canvas.drawRoundRect(box, r - rw / 2, r - rw / 2, paint);
-                paint.setShader(null);
-                if (stockSkin.light) { // dark ring vanishes on dark covers: thin light ring inside it
-                    paint.setStrokeWidth(u);
-                    paint.setColor(Color.argb(153, 255, 255, 255));
-                    box.set(rw + u / 2, rw + u / 2, getWidth() - rw - u / 2, getHeight() - rw - u / 2);
-                    canvas.drawRoundRect(box, r - rw, r - rw, paint);
-                }
-            }
-        }
+    private void showGridStage(Object item) {
+        int n = 0;
+        for (AppEntry a : catalog.apps) if (categoryMatches(a, category)) n++;
+        boolean inside = item instanceof String && ((String) item).startsWith("ph:find:");
+        if (category.equals("search") && searchHits == 0) stockHero.showGrid(String.format(copy("No results for \u201c%s\u201d", "Non trovo \u00ab%s\u00bb"), appSearch),
+                inside ? copy("Press OK to search inside this app", "Premi OK per cercare dentro questa app") : copy("Press OK to see all apps", "Premi OK per vedere tutte le app"));
+        else if (category.equals("search")) stockHero.showGrid("\u201c" + appSearch + "\u201d", inside ? copy("Press OK to search inside this app", "Premi OK per cercare dentro questa app") : copy("Press OK to open", "Premi OK per aprire"));
+        else stockHero.showGrid(copy("All apps", "Tutte le app"), n + " app");
     }
 
     // ---- the home: layout and look in docs/SKIN_FORMAT.md ----
@@ -565,7 +377,7 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         t.setShadowLayer(6 * unit, 0, 1.5f * unit, skin.light ? 0xE6FFFFFF : 0xE6000000);
     }
 
-    private TextView stockText(String text, float dp, Typeface face, int color) {
+    TextView stockText(String text, float dp, Typeface face, int color) {
         TextView t = new TextView(this);
         t.setText(text);
         t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, dp * unit);
@@ -582,11 +394,6 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         return g;
     }
 
-    private static int mix(int a, int b, float t) {
-        return Color.rgb(Math.round(Color.red(a) * (1 - t) + Color.red(b) * t),
-                Math.round(Color.green(a) * (1 - t) + Color.green(b) * t), Math.round(Color.blue(a) * (1 - t) + Color.blue(b) * t));
-    }
-
     private void tintShadow(View v) {
         if (Build.VERSION.SDK_INT >= 28) { v.setOutlineSpotShadowColor(skin.shadow); v.setOutlineAmbientShadowColor(skin.shadow); }
     }
@@ -598,6 +405,20 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         cardLayer = new FrameLayout(this);
         cardLayer.setClipChildren(false);
         root.addView(cardLayer, new FrameLayout.LayoutParams(-1, -1));
+        addClockAndWeather(width, height, reg);
+        addActions(width, height);
+        addConnectPanel(width, height, reg);
+
+        pointer = new RayGlobalControl.Pointer(this);
+        pointer.setVisibility(View.GONE);
+        root.addView(pointer, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        selectCategory("home", false);
+        if (!appViews.isEmpty()) appViews.get(0).requestFocus();
+        applyWallpaper();
+    }
+
+    private void addClockAndWeather(int width, int height, Typeface reg) {
         clock = stockText("", 58, skin.cubeA != 0 ? Fonts.chakra(this) : "cinema".equals(skin.layout) ? Fonts.display(this, 400) : Fonts.serif(), skin.textColor);
         shade(clock);
         clock.setLetterSpacing(-.035f);
@@ -608,32 +429,39 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         weatherView = stockText("", 19, reg, skin.mutedColor);
         shade(weatherView);
         addAt(root, weatherView, width, height, new float[]{.05f, .202f, .3f, .04f});
+    }
+
+    private void addActions(int width, int height) {
         String[] actions = {"search", "pair", "sources", "settings"};
         float[][] actionRects = new float[4][];
         for (int i = 0; i < 4; i++) actionRects[i] = new float[]{(ACTION_X + ACTION_PITCH * i) / 1920f, ACTION_Y / 1080f, ACTION_SIZE / 1920f, ACTION_SIZE / 1080f};
-        for (int i = 0; i < actions.length; i++) {
-            String tag = actions[i];
-            StockAction a = new StockAction(this, tag, actionIcon(tag), skin, unit);
-            a.setFocusable(true);
-            a.setClickable(true);
-            a.setTag(tag);
-            a.setOnClickListener(this);
-            a.setOnFocusChangeListener(this);
-            a.setContentDescription("search".equals(tag) ? copy("Search", "Cerca") : "pair".equals(tag) ? copy("Pair a phone", "Collega un telefono") : "sources".equals(tag) ? copy("TV inputs", "Ingressi TV") : copy("Settings", "Impostazioni"));
-            tintShadow(a);
-            addAt(root, a, width, height, actionRects[i]);
-        }
-        for (int i = 0; i < actions.length; i++) {
-            String tag = actions[i];
-            TextView word = stockText("search".equals(tag) ? copy("Search", "Cerca") : "pair".equals(tag) ? copy("Phone", "Telefono")
-                    : "sources".equals(tag) ? copy("Inputs", "Ingressi") : copy("Settings", "Impostazioni"), 13, Fonts.regular(this), skin.textColor);
-            word.setGravity(Gravity.CENTER_HORIZONTAL);
-            word.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ACTION_LABEL * height / 1080f);
-            shade(word);
-            float[] r = actionRects[i];
-            addAt(root, word, width, height, new float[]{r[0] + r[2] / 2 - ACTION_LABEL_BOX / 2f / 1920f, ACTION_LABEL_Y / 1080f, ACTION_LABEL_BOX / 1920f, 32 / 1080f});
-        }
-        // connect: a pill while a phone is here (a phone is optional), with a VPN badge
+        for (int i = 0; i < actions.length; i++) addActionButton(actions[i], actionRects[i], width, height);
+        for (int i = 0; i < actions.length; i++) addActionLabel(actions[i], actionRects[i], width, height);
+    }
+
+    private void addActionButton(String tag, float[] rect, int width, int height) {
+        StockAction a = new StockAction(this, tag, actionIcon(tag), skin, unit);
+        a.setFocusable(true);
+        a.setClickable(true);
+        a.setTag(tag);
+        a.setOnClickListener(this);
+        a.setOnFocusChangeListener(this);
+        a.setContentDescription("search".equals(tag) ? copy("Search", "Cerca") : "pair".equals(tag) ? copy("Pair a phone", "Collega un telefono") : "sources".equals(tag) ? copy("TV inputs", "Ingressi TV") : copy("Settings", "Impostazioni"));
+        tintShadow(a);
+        addAt(root, a, width, height, rect);
+    }
+
+    private void addActionLabel(String tag, float[] r, int width, int height) {
+        TextView word = stockText("search".equals(tag) ? copy("Search", "Cerca") : "pair".equals(tag) ? copy("Phone", "Telefono")
+                : "sources".equals(tag) ? copy("Inputs", "Ingressi") : copy("Settings", "Impostazioni"), 13, Fonts.regular(this), skin.textColor);
+        word.setGravity(Gravity.CENTER_HORIZONTAL);
+        word.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, ACTION_LABEL * height / 1080f);
+        shade(word);
+        addAt(root, word, width, height, new float[]{r[0] + r[2] / 2 - ACTION_LABEL_BOX / 2f / 1920f, ACTION_LABEL_Y / 1080f, ACTION_LABEL_BOX / 1920f, 32 / 1080f});
+    }
+
+    /** A pill while a phone is here (a phone is optional), with a VPN badge. */
+    private void addConnectPanel(int width, int height, Typeface reg) {
         connectPanel = new LinearLayout(this);
         connectPanel.setGravity(Gravity.TOP | Gravity.END);
         LinearLayout pill = new LinearLayout(this);
@@ -656,14 +484,6 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         connectPanel.addView(pill, new LinearLayout.LayoutParams(-2, Math.round(40 * unit)));
         addAt(root, connectPanel, width, height, new float[]{.40f, .07f, 1306 / 1920f - .40f, .06f});
         connectPanel.setVisibility(View.GONE);
-
-        pointer = new RayGlobalControl.Pointer(this);
-        pointer.setVisibility(View.GONE);
-        root.addView(pointer, new FrameLayout.LayoutParams(-1, -1));
-        setContentView(root);
-        selectCategory("home", false);
-        if (!appViews.isEmpty()) appViews.get(0).requestFocus();
-        applyWallpaper();
     }
 
     /** A phone is optional: the pill (and the VPN badge) shows only while one is connected. */
@@ -675,54 +495,71 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
     }
 
     /** Home: one row mixing Watch Next with the apps. Every other category: a whole-screen grid. */
-    private void updateRows() {
+    void updateRows() {
         View oldFocus = getCurrentFocus();
         int oldIndex = appViews.indexOf(oldFocus);
         Object oldTag = oldIndex >= 0 ? oldFocus.getTag() : null;
-        for (View tile : appViews) { spots.remove(tile); freeHoriz.remove(tile); }
+        for (View tile : appViews) routes.forget(tile);
         appViews.clear();
         cardLayer.removeAllViews();
         boolean home = category.equals("home");
         DisplayMetrics dm = getResources().getDisplayMetrics();
         int w = dm.widthPixels, h = dm.heightPixels, gap = Math.round(.0125f * w), pad = Math.round(.05f * w), padV = Math.round(36 * unit);
-        ArrayList<Object> items = new ArrayList<>();
-        if (home) {
-            // what you were watching above, the apps below; with nothing to continue the apps have the screen
-            items.addAll(homeApps());
-            ArrayList<Object> watch = new ArrayList<>();
-            for (RayWatchHistory.Entry e : watchHistory) if (watch.size() < 10) watch.add(e);
-            boolean two = !watch.isEmpty();
-            if (two) addRow(watch, WATCH_TOP, 6, gap, pad, padV, w, h);
-            addRow(items, two ? APPS_TOP : ROW_TOP, 6, gap, pad, padV, w, h);
-            if (two) rowTitle(copy("Continue watching", "Continua a guardare"), WATCH_TOP, pad, h);
-            rowTitle(copy("Your apps", "Le tue app"), two ? APPS_TOP : ROW_TOP, pad, h);
-            stockHero.textBottom(two ? .535f : .69f);
-        } else {
-            final java.text.Collator order = java.text.Collator.getInstance();
-            final boolean search = category.equals("search");
-            ArrayList<AppEntry> found = new ArrayList<>();
-            for (AppEntry app : apps) if (categoryMatches(app, category)) found.add(app);
-            Collections.sort(found, new java.util.Comparator<AppEntry>() {
-                @Override public int compare(AppEntry a, AppEntry b) {
-                    int byRank = search ? Integer.compare(RaySearch.rank(a.name, appSearch), RaySearch.rank(b.name, appSearch)) : 0;
-                    return byRank != 0 ? byRank : order.compare(a.name, b.name);
-                }
-            });
-            if (search) { // the name starts with it, then what you were watching, then word starts and the rest, then the same words inside each app that takes them
-                int i = 0;
-                while (i < found.size() && RaySearch.rank(found.get(i).name, appSearch) == 0) items.add(found.get(i++));
-                for (RayWatchHistory.Entry e : watchHistory) if (RaySearch.matches(e.title, appSearch)) items.add(e);
-                while (i < found.size()) items.add(found.get(i++));
-                searchHits = items.size();
-                for (AppEntry app : apps) if (searchable.contains(app.packageName)) items.add("ph:find:" + app.packageName);
-                if (searchHits == 0) items.add("ph:apps"); // no result: All apps is a target for OK
-            } else items.addAll(found);
-            addGrid(items, GRID_TOP, 6, gap, pad, w, h);
-        }
+        if (home) addHomeRows(gap, pad, padV, w, h);
+        else addCategoryGrid(gap, pad, w, h);
         int chrome = home ? View.VISIBLE : View.GONE;
         clock.setVisibility(chrome);
         dateView.setVisibility(chrome);
         weatherView.setVisibility(chrome);
+        restoreFocus(oldFocus, oldIndex, oldTag);
+        routes.wire();
+        View focused = getCurrentFocus();
+        updateStage(focused != null && appViews.contains(focused) ? tileItem(focused) : appViews.isEmpty() ? null : tileItem(appViews.get(0)), true); // touch mode has no focus: the stage is never empty
+    }
+
+    private void addHomeRows(int gap, int pad, int padV, int w, int h) {
+        ArrayList<Object> items = new ArrayList<>();
+        // what you were watching above, the apps below; with nothing to continue the apps have the screen
+        items.addAll(catalog.homeApps());
+        ArrayList<Object> watch = new ArrayList<>();
+        for (RayWatchHistory.Entry e : watchHistory) if (watch.size() < 10) watch.add(e);
+        boolean two = !watch.isEmpty();
+        if (two) addRow(watch, WATCH_TOP, 6, gap, pad, padV, w, h);
+        addRow(items, two ? APPS_TOP : ROW_TOP, 6, gap, pad, padV, w, h);
+        if (two) rowTitle(copy("Continue watching", "Continua a guardare"), WATCH_TOP, pad, h);
+        rowTitle(copy("Your apps", "Le tue app"), two ? APPS_TOP : ROW_TOP, pad, h);
+        stockHero.textBottom(two ? .535f : .69f);
+    }
+
+    private void addCategoryGrid(int gap, int pad, int w, int h) {
+        ArrayList<Object> items = new ArrayList<>();
+        final java.text.Collator order = java.text.Collator.getInstance();
+        final boolean search = category.equals("search");
+        ArrayList<AppEntry> found = new ArrayList<>();
+        for (AppEntry app : catalog.apps) if (categoryMatches(app, category)) found.add(app);
+        Collections.sort(found, new java.util.Comparator<AppEntry>() {
+            @Override public int compare(AppEntry a, AppEntry b) {
+                int byRank = search ? Integer.compare(RaySearch.rank(a.name, appSearch), RaySearch.rank(b.name, appSearch)) : 0;
+                return byRank != 0 ? byRank : order.compare(a.name, b.name);
+            }
+        });
+        if (search) addSearchItems(found, items);
+        else items.addAll(found);
+        addGrid(items, GRID_TOP, 6, gap, pad, w, h);
+    }
+
+    /** The name starts with it, then what you were watching, then word starts and the rest, then the same words inside each app that takes them. */
+    private void addSearchItems(List<AppEntry> found, List<Object> items) {
+        int i = 0;
+        while (i < found.size() && RaySearch.rank(found.get(i).name, appSearch) == 0) items.add(found.get(i++));
+        for (RayWatchHistory.Entry e : watchHistory) if (RaySearch.matches(e.title, appSearch)) items.add(e);
+        while (i < found.size()) items.add(found.get(i++));
+        searchHits = items.size();
+        for (AppEntry app : catalog.apps) if (catalog.isSearchable(app.packageName)) items.add("ph:find:" + app.packageName);
+        if (searchHits == 0) items.add("ph:apps"); // no result: All apps is a target for OK
+    }
+
+    private void restoreFocus(View oldFocus, int oldIndex, Object oldTag) {
         View target = null;
         if (oldTag != null) for (View t : appViews) if (oldTag.equals(t.getTag())) target = t;
         if (target == null && (oldFocus == null || oldIndex >= 0) && !appViews.isEmpty()) target = appViews.get(0);
@@ -731,21 +568,11 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         if (target != null) target.requestFocus();
         if (getCurrentFocus() == null && !appViews.isEmpty()) appViews.get(0).requestFocus();
         if (!appViews.isEmpty()) appViews.get(0).setFocusedByDefault(true); // leaving touch mode lands here, not on a disc
-        wireFocus();
-        View focused = getCurrentFocus();
-        updateStage(focused != null && appViews.contains(focused) ? tileItem(focused) : appViews.isEmpty() ? null : tileItem(appViews.get(0)), true); // touch mode has no focus: the stage is never empty
     }
 
     private void addRow(List<Object> list, float topFrac, int per, int gap, int pad, int padV, int w, int h) {
         int cw = Math.round((w - 2f * pad - (per - 1) * gap) / per), ch = Math.round(cw * 9f / 16);
-        HorizontalScrollView scroller = new RowScroller(this);
-        scroller.setHorizontalScrollBarEnabled(false);
-        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroller.setClipChildren(false);
-        scroller.setClipToPadding(false);
-        scroller.setHorizontalFadingEdgeEnabled(true); // never drawn (RowScroller), but its length is the margin a scrolled-to card keeps from the edge
-        scroller.setFadingEdgeLength(pad);
-        scroller.setPadding(pad, padV, pad, padV);
+        HorizontalScrollView scroller = newRowScroller(pad, padV);
         LinearLayout row = new LinearLayout(this);
         row.setClipChildren(false);
         scroller.addView(row, new FrameLayout.LayoutParams(-2, -1));
@@ -755,9 +582,28 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
             lp.rightMargin = i < list.size() - 1 ? gap : 0;
             row.addView(tile, lp);
             appViews.add(tile);
-            freeHoriz.add(tile);
-            if (i < per) spot(tile, new float[]{(pad + i * (float) (cw + gap)) / w, topFrac, (float) cw / w, (float) ch / h});
+            routes.freeHoriz.add(tile);
+            if (i < per) routes.spot(tile, new float[]{(pad + i * (float) (cw + gap)) / w, topFrac, (float) cw / w, (float) ch / h});
         }
+        keepRowEnds(row);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, ch + 2 * padV);
+        lp.topMargin = Math.round(topFrac * h) - padV;
+        cardLayer.addView(scroller, lp);
+    }
+
+    private HorizontalScrollView newRowScroller(int pad, int padV) {
+        HorizontalScrollView scroller = new RowScroller(this);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroller.setClipChildren(false);
+        scroller.setClipToPadding(false);
+        scroller.setHorizontalFadingEdgeEnabled(true); // never drawn (RowScroller), but its length is the margin a scrolled-to card keeps from the edge
+        scroller.setFadingEdgeLength(pad);
+        scroller.setPadding(pad, padV, pad, padV);
+        return scroller;
+    }
+
+    private void keepRowEnds(LinearLayout row) {
         if (row.getChildCount() > 0) { // the ends of a row stay in the row
             View first = row.getChildAt(0), last = row.getChildAt(row.getChildCount() - 1);
             if (first.getId() == View.NO_ID) first.setId(View.generateViewId());
@@ -765,9 +611,6 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
             first.setNextFocusLeftId(first.getId());
             last.setNextFocusRightId(last.getId());
         }
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, ch + 2 * padV);
-        lp.topMargin = Math.round(topFrac * h) - padV;
-        cardLayer.addView(scroller, lp);
     }
 
     private void rowTitle(String text, float top, int pad, int h) {
@@ -780,121 +623,22 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
 
     private static final float ROW_TOP = .76f, WATCH_TOP = .585f, APPS_TOP = .79f, GRID_TOP = .2f;
 
-    private static final int HOME_APPS = 12;
-
-    /** The app row: pinned, then by last use (usage access if granted, else launches from RAY); All apps last. */
-    private List<Object> homeApps() {
-        java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>();
-        for (String p : prefs.getString("ray_pinned", "").split("\\n")) if (!p.isEmpty()) order.add(p);
-        order.addAll(recentlyUsed);
-        for (String p : prefs.getString("ray_recent", "").split("\\n")) if (!p.isEmpty()) order.add(p);
-        ArrayList<Object> out = new ArrayList<>();
-        for (String p : order) { AppEntry a = findApp(p); if (a != null && out.size() < HOME_APPS) out.add(a); }
-        // a new TV: never an empty home, and what people watch before the utilities
-        ArrayList<AppEntry> ranked = new ArrayList<>(apps);
-        Collections.sort(ranked, new java.util.Comparator<AppEntry>() {
-            @Override public int compare(AppEntry a, AppEntry b) { return Integer.compare(firstRank(a), firstRank(b)); }
-        });
-        for (AppEntry a : ranked) if (out.size() < 8 && !out.contains(a)) out.add(a);
-        out.add("ph:apps");
-        return out;
-    }
-
-    private static final java.util.regex.Pattern MEDIA_APP = java.util.regex.Pattern.compile("(?i)netflix|primevideo|amazon\\.avod|amazon\\.firetv\\.youtube|youtube|smarttube|kodi|xbmc|cloudstream|plex|stremio|disney|vlc|dazn|pluto|raiplay|infinity");
-
-    private static int firstRank(AppEntry a) {
-        if (a.category == ApplicationInfo.CATEGORY_VIDEO || MEDIA_APP.matcher(a.packageName).find()) return 0;
-        return a.banner != null ? 1 : 2;
-    }
-
-    /** Packages used in the last 30 days, most recent first; empty without usage access. */
-    private List<String> usedRecently() {
-        ArrayList<String> out = new ArrayList<>();
-        try {
-            android.app.usage.UsageStatsManager u = (android.app.usage.UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
-            long now = System.currentTimeMillis();
-            List<android.app.usage.UsageStats> stats = u.queryUsageStats(android.app.usage.UsageStatsManager.INTERVAL_BEST, now - 30L * 86400000L, now);
-            Collections.sort(stats, new java.util.Comparator<android.app.usage.UsageStats>() {
-                @Override public int compare(android.app.usage.UsageStats a, android.app.usage.UsageStats b) { return Long.compare(b.getLastTimeUsed(), a.getLastTimeUsed()); }
-            });
-            for (android.app.usage.UsageStats st : stats)
-                if (st.getTotalTimeInForeground() > 0 && !st.getPackageName().equals(getPackageName()) && !out.contains(st.getPackageName())) out.add(st.getPackageName());
-        } catch (RuntimeException unavailable) { }
-        return out;
-    }
-
-    /** Every app by name; OK on one opens its menu. */
-    private void showManageApps() {
-        final ArrayList<AppEntry> list = new ArrayList<>(apps);
-        final java.text.Collator order = java.text.Collator.getInstance();
-        Collections.sort(list, new java.util.Comparator<AppEntry>() {
-            @Override public int compare(AppEntry a, AppEntry b) { return order.compare(a.name, b.name); }
-        });
-        String[] names = new String[list.size()];
-        for (int i = 0; i < names.length; i++) names[i] = list.get(i).name;
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(copy("Manage apps", "Gestisci le app")).setItems(names, new android.content.DialogInterface.OnClickListener() {
-            @Override public void onClick(android.content.DialogInterface d, int which) { showAppMenu(list.get(which)); }
-        }).setNegativeButton(copy("Close", "Chiudi"), null).create();
-        showingDialog = dialog;
-        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(android.content.DialogInterface dismissed) { if (showingDialog == dismissed) showingDialog = null; }
-        });
-        showStyled(dialog);
-    }
-
-    /** Long press (or Menu) on an app card: everything you can do with it, in words. */
-    private void showAppMenu(final AppEntry a) {
-        boolean pinned = java.util.Arrays.asList(prefs.getString("ray_pinned", "").split("\\n")).contains(a.packageName);
-        String[] items = {copy("Open", "Apri"), pinned ? copy("Remove from the start of the row", "Togli dall'inizio della riga") : copy("Move to the start of the row", "Metti all'inizio della riga"),
-                copy("App info", "Informazioni app"), copy("Uninstall", "Disinstalla")};
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(a.name).setItems(items, new android.content.DialogInterface.OnClickListener() {
-            @Override public void onClick(android.content.DialogInterface d, int which) {
-                Uri uri = Uri.parse("package:" + a.packageName);
-                try {
-                    if (which == 0) launch(a.packageName);
-                    else if (which == 1) togglePin(a.packageName);
-                    else startActivity(new Intent(which == 2 ? Settings.ACTION_APPLICATION_DETAILS_SETTINGS : Intent.ACTION_DELETE, uri));
-                } catch (RuntimeException unavailable) { RayDebug.log("app menu: " + unavailable); }
-            }
-        }).setNegativeButton(copy("Close", "Chiudi"), null).create();
-        showingDialog = dialog;
-        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(android.content.DialogInterface dismissed) { if (showingDialog == dismissed) showingDialog = null; }
-        });
-        showStyled(dialog);
-    }
-
-    /** Pins an app to the start of the row, or unpins it. */
-    private void togglePin(String pkg) {
-        ArrayList<String> pinned = new ArrayList<>();
-        for (String p : prefs.getString("ray_pinned", "").split("\\n")) if (!p.isEmpty()) pinned.add(p);
-        boolean pin = !pinned.remove(pkg);
-        if (pin) pinned.add(0, pkg);
-        prefs.edit().putString("ray_pinned", android.text.TextUtils.join("\n", pinned)).apply();
-        AppEntry a = findApp(pkg);
-        android.widget.Toast.makeText(this, (a == null ? pkg : a.name) + ": " + (pin ? copy("pinned to the home", "fissata in home")
-                : copy("unpinned", "non pi\u00f9 fissata")), android.widget.Toast.LENGTH_SHORT).show();
-        RayDebug.log((pin ? "pin " : "unpin ") + pkg);
-        updateRows();
-    }
-
     private CardView itemCard(Object item, int ch) {
         if (item instanceof String && ((String) item).startsWith("ph:find:")) {
-            AppEntry target = findApp(((String) item).substring(8));
-            return homeCard(item, null, null, tint(target), copy("Search in ", "Cerca in ") + target.name, "", -1, ch, false);
+            AppEntry target = catalog.find(((String) item).substring(8));
+            return homeCard(item, null, null, art.tint(target), copy("Search in ", "Cerca in ") + target.name, -1, ch, false);
         }
         if ("ph:apps".equals(item)) {
-            return homeCard("ph:apps", null, null, mix(skin.ring, skin.light ? Color.WHITE : Color.BLACK, .68f), copy("All apps", "Tutte le app"), "", -1, ch, false);
+            return homeCard("ph:apps", null, null, AppArt.mix(skin.ring, skin.light ? Color.WHITE : Color.BLACK, .68f), copy("All apps", "Tutte le app"), -1, ch, false);
         }
         if (item instanceof RayWatchHistory.Entry) {
             RayWatchHistory.Entry e = (RayWatchHistory.Entry) item;
-            AppEntry owner = findApp(e.packageName);
-            return homeCard(e, e.artwork, null, 0, e.title, e.minutesLeft > 0 ? remaining(e.minutesLeft) : owner == null ? "" : owner.name, e.progress, ch, true);
+            return homeCard(e, e.artwork, null, 0, e.title, e.progress, ch, true);
         }
         final AppEntry a = (AppEntry) item;
-        CardView card = homeCard(a.packageName, null, a.banner != null && !blank(a) ? a.banner : null, tint(a), a.name, "", -1, ch, false);
+        CardView card = homeCard(a.packageName, null, a.banner != null && !art.blank(a) ? a.banner : null, art.tint(a), a.name, -1, ch, false);
         card.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) { showAppMenu(a); return true; }
+            @Override public boolean onLongClick(View v) { dialogs.showAppMenu(a); return true; }
         });
         return card;
     }
@@ -902,13 +646,7 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
     /** Every app as a grid of big cards, scrolling down; used when there is nothing to continue. */
     private void addGrid(List<Object> list, float topFrac, int per, int gap, int pad, int w, int h) {
         int cw = Math.round((w - 2f * pad - (per - 1) * gap) / per), ch = Math.round(cw * 9f / 16), padV = Math.round(24 * unit), rowGap = 2 * gap;
-        ScrollView scroller = new ScrollView(this);
-        scroller.setFocusable(false);
-        scroller.setVerticalScrollBarEnabled(false);
-        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroller.setClipChildren(false);
-        scroller.setClipToPadding(false);
-        scroller.setPadding(pad, padV, pad, padV);
+        ScrollView scroller = newGridScroller(pad, padV);
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setClipChildren(false);
@@ -928,15 +666,26 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
             lp.rightMargin = c < per - 1 ? gap : 0;
             row.addView(tile, lp);
             appViews.add(tile);
-            spot(tile, new float[]{(pad + c * (float) (cw + gap)) / w, topFrac + r * (float) (ch + rowGap) / h, (float) cw / w, (float) ch / h});
+            routes.spot(tile, new float[]{(pad + c * (float) (cw + gap)) / w, topFrac + r * (float) (ch + rowGap) / h, (float) cw / w, (float) ch / h});
         }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h - Math.round(topFrac * h) + padV);
         lp.topMargin = Math.round(topFrac * h) - padV;
         cardLayer.addView(scroller, lp);
     }
 
+    private ScrollView newGridScroller(int pad, int padV) {
+        ScrollView scroller = new ScrollView(this);
+        scroller.setFocusable(false);
+        scroller.setVerticalScrollBarEnabled(false);
+        scroller.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroller.setClipChildren(false);
+        scroller.setClipToPadding(false);
+        scroller.setPadding(pad, padV, pad, padV);
+        return scroller;
+    }
+
     /** Rounded card: artwork (or the app colour), scrim + name for Watch Next, centered name for apps without a banner. */
-    private CardView homeCard(Object tag, Bitmap bitmap, Drawable drawable, int tint, String title, String sub, float progress, int ch, boolean watch) {
+    private CardView homeCard(Object tag, Bitmap bitmap, Drawable drawable, int tint, String title, float progress, int ch, boolean watch) {
         CardView tile = new CardView(this, skin, unit);
         tile.setFocusable(true);
         tile.setClickable(true);
@@ -944,103 +693,47 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         tile.setOnClickListener(this);
         tile.setOnFocusChangeListener(this);
         tile.setContentDescription(title);
-        ImageView art = new ImageView(this);
-        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ImageView artView = new ImageView(this);
+        artView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         boolean image = bitmap != null || drawable != null;
-        if (bitmap != null) art.setImageBitmap(bitmap);
+        if (bitmap != null) artView.setImageBitmap(bitmap);
         else {
-            if (drawable != null) art.setImageDrawable(drawable);
+            if (drawable != null) artView.setImageDrawable(drawable);
             int base = tint != 0 ? tint : 0xff3c4a63;
-            art.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{mix(base, Color.WHITE, .14f), base}));
+            artView.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{AppArt.mix(base, Color.WHITE, .14f), base}));
         }
-        tile.addView(art, new FrameLayout.LayoutParams(-1, -1));
+        tile.addView(artView, new FrameLayout.LayoutParams(-1, -1));
         if (watch) {
             tile.progress = progress; // the title is on the stage when it has the focus
         } else if (!image) {
-            TextView name = stockText(title, 15, Fonts.bold(this), Color.WHITE);
-            name.setGravity(Gravity.CENTER);
-            name.setMaxLines(2);
-            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            name.setPadding(Math.round(8 * unit), 0, Math.round(8 * unit), 0);
-            AppEntry owner = tag instanceof String ? findApp(((String) tag).replace("ph:find:", "")) : null;
-            Drawable glyph = "ph:apps".equals(tag) ? actionIcon("apps") : owner == null ? null : owner.icon;
-            if (glyph != null && !image) { // no usable banner: the app icon, then its name
-                LinearLayout stack = new LinearLayout(this);
-                stack.setOrientation(LinearLayout.VERTICAL);
-                stack.setGravity(Gravity.CENTER_HORIZONTAL);
-                ImageView icon = new ImageView(this);
-                icon.setImageDrawable(glyph);
-                icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                stack.addView(icon, new LinearLayout.LayoutParams(Math.round(ch * .42f), Math.round(ch * .42f)));
-                stack.addView(name, new LinearLayout.LayoutParams(-1, -2));
-                tile.addView(stack, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
-            } else tile.addView(name, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+            addCardName(tile, tag, title, ch);
         }
         tile.setFocusLook(false);
         return tile;
     }
 
-    /** A banner that is transparent or one flat colour carries no name: such an app gets the tinted card with its name. */
-    private boolean blank(AppEntry app) {
-        Boolean cached = blanks.get(app.packageName);
-        if (cached != null) return cached;
-        boolean blank = false;
-        try {
-            Bitmap b = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888);
-            Rect old = app.banner.copyBounds();
-            app.banner.setBounds(0, 0, 16, 9);
-            app.banner.draw(new Canvas(b));
-            app.banner.setBounds(old);
-            double sum = 0, sq = 0, alpha = 0;
-            for (int y = 0; y < 9; y++) for (int x = 0; x < 16; x++) {
-                int p = b.getPixel(x, y);
-                double l = .299 * Color.red(p) + .587 * Color.green(p) + .114 * Color.blue(p);
-                sum += l; sq += l * l; alpha += Color.alpha(p);
-            }
-            b.recycle();
-            double mean = sum / 144;
-            blank = alpha / 144 < 90 || Math.sqrt(Math.max(0, sq / 144 - mean * mean)) < 10;
-        } catch (RuntimeException | OutOfMemoryError ignored) { }
-        blanks.put(app.packageName, blank);
-        return blank;
+    /** No usable banner: the app icon (or the All apps glyph) over its name. */
+    private void addCardName(CardView tile, Object tag, String title, int ch) {
+        TextView name = stockText(title, 15, Fonts.bold(this), Color.WHITE);
+        name.setGravity(Gravity.CENTER);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setPadding(Math.round(8 * unit), 0, Math.round(8 * unit), 0);
+        AppEntry owner = tag instanceof String ? catalog.find(((String) tag).replace("ph:find:", "")) : null;
+        Drawable glyph = "ph:apps".equals(tag) ? actionIcon("apps") : owner == null ? null : owner.icon;
+        if (glyph != null) {
+            LinearLayout stack = new LinearLayout(this);
+            stack.setOrientation(LinearLayout.VERTICAL);
+            stack.setGravity(Gravity.CENTER_HORIZONTAL);
+            ImageView icon = new ImageView(this);
+            icon.setImageDrawable(glyph);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            stack.addView(icon, new LinearLayout.LayoutParams(Math.round(ch * .42f), Math.round(ch * .42f)));
+            stack.addView(name, new LinearLayout.LayoutParams(-1, -2));
+            tile.addView(stack, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        } else tile.addView(name, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
     }
 
-    /** Colour of an app card without banner: the icon's dominant colour, made dark (or light) enough for white text. */
-    private int tint(AppEntry app) {
-        Integer cached = tints.get(app.packageName);
-        if (cached != null) return cached;
-        int out = 0xff3c4a63;
-        Drawable d = app.icon != null ? app.icon : app.banner;
-        if (d != null) try {
-            Bitmap b = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
-            Rect old = d.copyBounds();
-            d.setBounds(0, 0, 16, 16);
-            d.draw(new Canvas(b));
-            d.setBounds(old);
-            double r = 0, g = 0, bl = 0, wsum = 0;
-            float[] hsv = new float[3];
-            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
-                int p = b.getPixel(x, y);
-                if (Color.alpha(p) < 200) continue;
-                Color.colorToHSV(p, hsv);
-                double wt = hsv[1] * hsv[2] + .02;
-                r += Color.red(p) * wt; g += Color.green(p) * wt; bl += Color.blue(p) * wt; wsum += wt;
-            }
-            b.recycle();
-            if (wsum > 0) {
-                Color.colorToHSV(Color.rgb((int) (r / wsum), (int) (g / wsum), (int) (bl / wsum)), hsv);
-                if (hsv[1] > .15f) {
-                    hsv[1] = Math.max(hsv[1], .45f);
-                    hsv[2] = skin.light ? Math.max(.62f, Math.min(.85f, hsv[2])) : Math.max(.42f, Math.min(.62f, hsv[2]));
-                    out = Color.HSVToColor(hsv);
-                }
-            }
-        } catch (RuntimeException | OutOfMemoryError ignored) { }
-        tints.put(app.packageName, out);
-        return out;
-    }
-
-    /** Rebuilds the wallpaper-based scene off the UI thread. */
     /** The skin's own icon if it has one, otherwise the bundled line icon (res/drawable/ray_ic_*). */
     private Drawable actionIcon(String tag) {
         Drawable themed = RayIcons.get(this, skin, tag);
@@ -1049,6 +742,7 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         return id == 0 ? null : getDrawable(id).mutate();
     }
 
+    /** Rebuilds the wallpaper-based scene off the UI thread. */
     private void applyWallpaper() {
         if (backdrop == null || wallpaperWorker.isShutdown()) return;
         wpStamp = RayWallpaper.stamp(this);
@@ -1075,90 +769,6 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         if (activity != null) activity.main.post(new Runnable() {
             @Override public void run() { if (!activity.isFinishing() && !activity.isDestroyed()) activity.applyWallpaper(); }
         });
-    }
-
-    /** Sideways row of cards: not focusable itself, no fade drawn. */
-    private static final class RowScroller extends HorizontalScrollView {
-        RowScroller(Context c) { super(c); setFocusable(false); }
-        @Override protected float getLeftFadingEdgeStrength() { return 0; }
-        @Override protected float getRightFadingEdgeStrength() { return 0; }
-    }
-
-    /** Round action button of the frameless skins: translucent disc, icon from the skin or drawn here. */
-    private static final class StockAction extends View {
-        private final String kind;
-        private final Drawable icon;
-        private final RaySkin skin;
-        private final float u;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        StockAction(Context c, String kind, Drawable icon, RaySkin skin, float u) {
-            super(c);
-            this.kind = kind;
-            this.icon = icon;
-            this.skin = skin;
-            this.u = u;
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setStrokeWidth(1.8f * u);
-            setOutlineProvider(new ViewOutlineProvider() {
-                @Override public void getOutline(View v, Outline o) { o.setOval(0, 0, v.getWidth(), v.getHeight()); }
-            });
-        }
-
-        void focusLook(boolean focused) {
-            if (skin.cubeA == 0) setElevation(focused ? 10 * u : 0);
-            invalidate();
-        }
-
-        /** A wireframe box button, front plus left and bottom faces, stroked with a 45 degree gradient; focused, the faces fill. */
-        private void drawCube(Canvas canvas, boolean f) {
-            float w = getWidth(), h = getHeight(), d = w * .2f, stroke = 2 * u;
-            paint.setStrokeWidth(stroke);
-            paint.setColor(Color.WHITE); // full alpha: the shader is multiplied by it
-            paint.setShader(new android.graphics.LinearGradient(0, h, w, 0, skin.cubeA, skin.cubeB, android.graphics.Shader.TileMode.CLAMP));
-            android.graphics.Path left = new android.graphics.Path(), bottom = new android.graphics.Path();
-            left.moveTo(d, 0); left.lineTo(0, d); left.lineTo(0, h); left.lineTo(d, h - d); left.close();
-            bottom.moveTo(d, h - d); bottom.lineTo(0, h); bottom.lineTo(w - d, h); bottom.lineTo(w, h - d); bottom.close();
-            paint.setStyle(f ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
-            canvas.drawPath(left, paint);
-            canvas.drawPath(bottom, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            canvas.drawRect(d, stroke / 2, w - stroke / 2, h - d, paint);
-            paint.setShader(null);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0x14ffffff);
-            canvas.drawRect(d, 0, w, h - d, paint);
-            if (icon != null) {
-                float cx = (d + w) / 2, cy = (h - d) / 2;
-                int s = Math.round(20 * u);
-                icon.setBounds(Math.round(cx) - s / 2, Math.round(cy) - s / 2, Math.round(cx) + s / 2, Math.round(cy) + s / 2);
-                icon.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
-                icon.draw(canvas);
-            }
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            boolean f = isFocused();
-            if (skin.cubeA != 0) { drawCube(canvas, f); return; }
-            float cx = getWidth() / 2f, cy = getHeight() / 2f;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(f ? skin.ring : skin.panelFill);
-            canvas.drawCircle(cx, cy, cx, paint);
-            int ink = f ? skin.btnFg : skin.textColor;
-            if (icon != null) {
-                int s = Math.round(22 * u);
-                icon.setBounds(Math.round(cx) - s / 2, Math.round(cy) - s / 2, Math.round(cx) + s / 2, Math.round(cy) + s / 2);
-                icon.setColorFilter(ink, PorterDuff.Mode.SRC_IN);
-                icon.draw(canvas);
-                return;
-            }
-        }
-    }
-
-    private AppEntry findApp(String packageName) {
-        for (AppEntry app : apps) if (app.packageName.equals(packageName)) return app;
-        return null;
     }
 
     private boolean categoryMatches(AppEntry app, String selected) {
@@ -1208,51 +818,12 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         if (focusFirst && !appViews.isEmpty()) appViews.get(0).requestFocus();
     }
 
-    private void addApps(PackageManager pm, Intent query, Set<String> seen, List<AppEntry> out) {
-        for (ResolveInfo item : pm.queryIntentActivities(query, 0)) {
-            if (item.activityInfo == null) continue;
-            String pkg = item.activityInfo.packageName;
-            if (pkg == null || pkg.equals(getPackageName()) || !seen.add(pkg)) continue;
-            try {
-                Drawable banner = null;
-                try { banner = item.activityInfo.loadBanner(pm); } catch (RuntimeException ignored) { }
-                if (banner == null) {
-                    try { banner = pm.getApplicationBanner(item.activityInfo.applicationInfo); }
-                    catch (RuntimeException ignored) { }
-                }
-                CharSequence label = item.loadLabel(pm);
-                out.add(new AppEntry(pkg, label == null ? pkg : label.toString(),
-                        shrink(item.loadIcon(pm), 256), shrink(banner, 640), item.activityInfo.applicationInfo.flags,
-                        item.activityInfo.applicationInfo.category));
-            } catch (RuntimeException | OutOfMemoryError broken) {
-                seen.remove(pkg);
-            }
-        }
-    }
-
-    /** Oversized artwork is redrawn small: the scene layer repaints it up to 25 times a second. */
-    private Drawable shrink(Drawable drawable, int max) {
-        if (drawable == null) return null;
-        int w = drawable.getIntrinsicWidth(), h = drawable.getIntrinsicHeight();
-        if (w <= 0 || h <= 0 || w <= max && h <= max) return drawable;
-        try {
-            float scale = (float) max / Math.max(w, h);
-            Bitmap bitmap = Bitmap.createBitmap(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), Bitmap.Config.ARGB_8888);
-            android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
-            drawable.setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
-            drawable.draw(canvas);
-            return new android.graphics.drawable.BitmapDrawable(getResources(), bitmap);
-        } catch (RuntimeException | OutOfMemoryError tooBig) {
-            return null;
-        }
-    }
-
     @Override
     public void onClick(View view) {
         if ("pair".equals(view.getTag())) {
-            showPairingDialog();
+            pairing.show(null);
         } else if ("search".equals(view.getTag())) {
-            showSearch();
+            dialogs.showSearch();
         } else if ("sources".equals(view.getTag())) {
             Intent intent = new Intent("android.media.tv.action.SETUP_INPUTS");
             if (intent.resolveActivity(getPackageManager()) == null) intent = new Intent(Settings.ACTION_SETTINGS);
@@ -1280,8 +851,8 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         if (what.startsWith("find:")) {
             if (!RayMedia.search(this, what.substring(5), appSearch)) android.widget.Toast.makeText(this, copy("This app did not take the search", "Questa app non ha accettato la ricerca"), android.widget.Toast.LENGTH_SHORT).show();
         } else if ("apps".equals(what)) selectCategory("apps", true);
-        else if ("search".equals(what)) showSearch();
-        else if ("pair".equals(what)) showPairingDialog();
+        else if ("search".equals(what)) dialogs.showSearch();
+        else if ("pair".equals(what)) pairing.show(null);
         else if ("settings".equals(what)) showSettings();
         else try { startActivity(new Intent(Settings.ACTION_APPLICATION_SETTINGS)); }
         catch (RuntimeException unavailable) { openSoundSettings(this); }
@@ -1293,9 +864,9 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
     }
 
     /** The microphone of the remote, where the device has a speech service; otherwise the search box. */
-    private void startVoice() {
+    void startVoice() {
         try { startActivityForResult(voiceIntent(), REQUEST_VOICE); }
-        catch (RuntimeException none) { showSearch(); }
+        catch (RuntimeException none) { dialogs.showSearch(); }
     }
 
     @Override
@@ -1308,7 +879,7 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
     }
 
     /** "Speak" needs a recognizer and a microphone on some connected input device (the remote's). */
-    private boolean canSpeak() {
+    boolean canSpeak() {
         if (voiceIntent().resolveActivity(getPackageManager()) == null) return false;
         for (int id : android.view.InputDevice.getDeviceIds()) {
             android.view.InputDevice d = android.view.InputDevice.getDevice(id);
@@ -1319,7 +890,7 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
 
     private static final int REQUEST_VOICE = 42;
 
-    private void runSearch(String query) {
+    void runSearch(String query) {
         String q = query == null ? "" : query.trim();
         if (q.isEmpty()) return;
         appSearch = q;
@@ -1333,40 +904,6 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         if (a == null || query == null || query.trim().isEmpty() || query.length() > 200) return false;
         a.main.post(new Runnable() { @Override public void run() { if (a.showingDialog != null) a.showingDialog.dismiss(); a.runSearch(query); } });
         return true;
-    }
-
-    private void showSearch() {
-        final EditText query = new EditText(this);
-        query.setSingleLine(true);
-        query.setHint(copy("A film, a show, an app", "Un film, una serie, un'app"));
-        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        query.setTextColor(TEXT);
-        query.setHintTextColor(MUTED);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(copy("Search", "Cerca"))
-                .setView(query).setNegativeButton(copy("Cancel", "Annulla"), null).create();
-        dialog.setButton(AlertDialog.BUTTON_POSITIVE, copy("Search", "Cerca"), new android.content.DialogInterface.OnClickListener() {
-            @Override public void onClick(android.content.DialogInterface d, int which) { runSearch(query.getText().toString()); }
-        });
-        if (canSpeak())
-            dialog.setButton(AlertDialog.BUTTON_NEUTRAL, copy("Speak", "Parla"), new android.content.DialogInterface.OnClickListener() {
-                @Override public void onClick(android.content.DialogInterface d, int which) { startVoice(); }
-            });
-        query.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override public boolean onEditorAction(TextView v, int action, KeyEvent e) {
-                runSearch(v.getText().toString());
-                dialog.dismiss();
-                return true;
-            }
-        });
-        showingDialog = dialog;
-        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(android.content.DialogInterface dismissed) {
-                if (showingDialog == dialog) showingDialog = null;
-            }
-        });
-        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-        query.requestFocus();
-        showStyled(dialog);
     }
 
     @Override
@@ -1400,13 +937,13 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_HOME) return true;
             if (event.getKeyCode() == KeyEvent.KEYCODE_SEARCH || event.getKeyCode() == KeyEvent.KEYCODE_VOICE_ASSIST) {
-                if (voiceIntent().resolveActivity(getPackageManager()) != null) startVoice(); else showSearch();
+                if (voiceIntent().resolveActivity(getPackageManager()) != null) startVoice(); else dialogs.showSearch();
                 return true;
             }
             if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) { if (!category.equals("home")) { selectCategory("home", true); appViews.get(appViews.size() - 1).requestFocus(); } return true; }
             View f = getCurrentFocus();
             if (event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
-                if (f != null && f.getTag() instanceof String && findApp((String) f.getTag()) != null) showAppMenu(findApp((String) f.getTag()));
+                if (f != null && f.getTag() instanceof String && catalog.find((String) f.getTag()) != null) dialogs.showAppMenu(catalog.find((String) f.getTag()));
                 else showSettings();
                 return true;
             }
@@ -1414,14 +951,14 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         return super.dispatchKeyEvent(event);
     }
 
-    private void launch(String packageName) {
+    void launch(String packageName) {
         if (!launchPackage(this, packageName)) {
             android.widget.Toast.makeText(this, copy("App not available", "App non disponibile"), android.widget.Toast.LENGTH_SHORT).show();
-            refreshApps(); // probably uninstalled
+            catalog.refresh(); // probably uninstalled
         }
     }
 
-    private static boolean launchPackage(Context context, String packageName) {
+    static boolean launchPackage(Context context, String packageName) {
         PackageManager pm = context.getPackageManager();
         Intent intent = pm.getLeanbackLaunchIntentForPackage(packageName);
         if (intent == null) intent = pm.getLaunchIntentForPackage(packageName);
@@ -1443,162 +980,11 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
     }
 
     public static JSONObject rayState(Context context) {
-        JSONObject result = new JSONObject();
-        JSONArray list = new JSONArray();
-        RayLauncherActivity activity = active;
-        SharedPreferences prefs = context.getSharedPreferences(DimService.PREFS, Context.MODE_PRIVATE);
-        for (AppEntry app : cachedApps) {
-            try { list.put(new JSONObject().put("package", app.packageName).put("name", app.name)); }
-            catch (JSONException ignored) { }
-        }
-        try {
-            result.put("device", Build.MODEL).put("manufacturer", Build.MANUFACTURER)
-                    .put("active", activity != null).put("apps", list)
-                    .put("focusedPackage", prefs.getString("ray_focused", ""))
-                    .put("lastLaunchedPackage", prefs.getString("ray_launched", ""))
-                    .put("foregroundKnown", true);
-            String foreground = RayMedia.foreground(context);
-            result.put("foregroundPackage", foreground).put("media", RayMedia.state(context, foreground));
-            result.put("theme", new JSONObject()
-                    .put("color", prefs.getString("ray_theme_color", "#24dcff"))
-                    .put("style", prefs.getString("ray_theme_style", "glass"))
-                    .put("skin", current(context))
-                    .put("remoteSkin", prefs.getString("ray_remote_skin", "match"))
-                    .put("daynight", RayDayNight.mode(context))
-                    .put("isDay", RayDayNight.isDay(context)));
-            JSONArray skins = new JSONArray();
-            for (RaySkin s : RaySkin.list(context))
-                skins.put(new JSONObject().put("id", s.id).put("name", new JSONObject().put("it", s.title(true)).put("en", s.title(false)))
-                        .put("accent", String.format("#%06x", s.forMode(RayDayNight.isDay(context)).accent & 0xffffff)).put("hasRemote", s.hasRemote).put("user", s.user));
-            result.getJSONObject("theme").put("skins", skins);
-            result.put("vpn", RayVpn.state(context));
-            result.put("music", RayAmbient.enabled(context)).put("musicPlaying", RayAmbient.isPlaying());
-            // never the API key: only what the phone needs to show
-            result.put("weather", RayWeather.cached(context)).put("weatherConsent", RayWeather.consent(context)).put("weatherCity", prefs.getString("ray_weather_city", ""))
-                    .put("weatherProvider", prefs.getString("ray_weather_provider", "openmeteo"));
-            JSONObject control = RayGlobalControl.state(context);
-            result.put("rootChecked", control.optBoolean("rootChecked"))
-                    .put("rootAvailable", control.optBoolean("rootAvailable"))
-                    .put("globalInput", control.optBoolean("globalInput"))
-                    .put("motionPointer", control.optBoolean("motionPointer"))
-                    .put("pointerActive", control.optBoolean("pointerActive")
-                            || activity != null && activity.pointer != null
-                            && activity.pointer.getVisibility() == View.VISIBLE);
-        } catch (JSONException ignored) { }
-        return result;
+        return RayState.build(context);
     }
 
     public static JSONObject command(Context context, JSONObject command) {
-        RayLauncherActivity activity = active;
-        if (command == null) return response(false);
-        String type = command.optString("type", "");
-        if ("theme.set".equals(type)) {
-            boolean hasColor = command.has("color"), hasStyle = command.has("style");
-            if (command.has("daynight")) {
-                String m = command.optString("daynight");
-                if (!m.equals("auto") && !m.equals("day") && !m.equals("night")) return response(false);
-                setDayNight(context, m);
-                if (!command.has("skin") && !command.has("remoteSkin") && !hasColor && !hasStyle) return response(true);
-            }
-            if (command.has("remoteSkin")) {
-                if (!setRemoteSkin(context, command.optString("remoteSkin"))) return response(false);
-                if (!command.has("skin") && !hasColor && !hasStyle) return response(true);
-            }
-            if (command.has("skin")) {
-                if (!setSkin(context, command.optString("skin"))) return response(false);
-                if (!hasColor && !hasStyle) return response(true);
-            }
-            if (!hasColor && !hasStyle) return response(false);
-            String color = null, style = null;
-            if (hasColor) {
-                Object value = command.opt("color");
-                if (!(value instanceof String)) return response(false);
-                color = (String) value;
-                if (!color.matches("#[0-9a-fA-F]{6}")) return response(false);
-            }
-            if (hasStyle) {
-                Object value = command.opt("style");
-                if (!(value instanceof String)) return response(false);
-                style = (String) value;
-                if (!(style.equals("glass") || style.equals("metal") || style.equals("glow") || style.equals("plain")
-                        || style.equals("flood") || style.equals("horror"))) return response(false);
-            }
-            SharedPreferences prefs = context.getSharedPreferences(DimService.PREFS, Context.MODE_PRIVATE);
-            String savedColor = color == null ? prefs.getString("ray_theme_color", "#24dcff") : color;
-            String savedStyle = style == null ? prefs.getString("ray_theme_style", "glass") : style;
-            SharedPreferences.Editor editor = prefs.edit();
-            if (color != null) editor.putString("ray_theme_color", color);
-            if (style != null) editor.putString("ray_theme_style", style);
-            editor.apply();
-        } else if ("music.set".equals(type)) {
-            if (!(command.opt("on") instanceof Boolean)) return response(false);
-            setMusic(context, command.optBoolean("on"));
-        } else if ("vpn.open".equals(type)) {
-            return response(RayVpn.open(context, command.optString("package", "")));
-        } else if ("weather.consent".equals(type)) {
-            RayWeather.setConsent(context, command.optBoolean("accepted"));
-            if (activity != null) activity.main.post(activity.weatherUpdate);
-            RaySocket.stateChanged();
-        } else if ("weather.set".equals(type)) {
-            return response(applyWeather(context, command.optString("city", ""), command.optString("provider", "openmeteo"), command.optString("key", "")));
-        } else if ("launcher.home".equals(type)) {
-            if (activity != null) activity.requestHome();
-            else context.startActivity(new Intent(context, RayLauncherActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
-        } else if ("app.launch".equals(type)) {
-            String pkg = command.optString("package", "");
-            boolean installed = false;
-            for (AppEntry app : cachedApps) if (app.packageName.equals(pkg)) installed = true;
-            if (!installed || !launchPackage(context, pkg)) return response(false);
-        } else if ("remote.key".equals(type)) {
-            if (activity == null) return response(false);
-            String key = command.optString("key", "").toUpperCase(Locale.ROOT);
-            if (key.startsWith("DPAD_")) key = key.substring(5);
-            int code = "UP".equals(key) ? KeyEvent.KEYCODE_DPAD_UP : "DOWN".equals(key) ? KeyEvent.KEYCODE_DPAD_DOWN
-                    : "LEFT".equals(key) ? KeyEvent.KEYCODE_DPAD_LEFT : "RIGHT".equals(key) ? KeyEvent.KEYCODE_DPAD_RIGHT
-                    : "BACK".equals(key) ? KeyEvent.KEYCODE_BACK : "HOME".equals(key) ? KeyEvent.KEYCODE_HOME
-                    : "OK".equals(key) || "ENTER".equals(key) ? KeyEvent.KEYCODE_DPAD_CENTER
-                    : "MENU".equals(key) ? KeyEvent.KEYCODE_MENU : 0;
-            if (code == 0) return response(false);
-            if (code == KeyEvent.KEYCODE_HOME) {
-                activity.requestHome();
-            } else if (code == KeyEvent.KEYCODE_MENU) {
-                if (activity.showingDialog != null) activity.showingDialog.dismiss();
-                activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-            } else if (activity.showingDialog != null && activity.showingDialog.isShowing()) {
-                AlertDialog dialog = activity.showingDialog;
-                if (code == KeyEvent.KEYCODE_BACK) dialog.cancel();
-                else {
-                    dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-                    dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
-                }
-            }
-            else {
-                activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-                activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
-            }
-        } else if ("remote.pointer".equals(type) || "remote.motion".equals(type)) {
-            if (command.has("visible") && !command.optBoolean("visible")) {
-                RayGlobalControl.hidePointer();
-                if (activity != null) activity.pointer.hide();
-                return response(true);
-            }
-            double x = command.optDouble("x", -1), y = command.optDouble("y", -1);
-            boolean forceWake = "remote.pointer".equals(type);
-            boolean overlay = RayGlobalControl.move(context, x, y, forceWake);
-            if (activity != null) {
-                if (!command.optBoolean("nofocus") && !activity.focusAt(x, y)) return response(false);
-                if (overlay) activity.pointer.hide();
-                else activity.pointer.setPosition((float) x, (float) y, forceWake);
-            } else if (!overlay) return response(false);
-        } else return response(false);
-        return response(true);
-    }
-
-    private static JSONObject response(boolean ok) {
-        JSONObject result = new JSONObject();
-        try { result.put("ok", ok); } catch (JSONException ignored) { }
-        return result;
+        return RayCommands.run(context, command);
     }
 
     private void showSettings() {
@@ -1630,61 +1016,7 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         return true;
     }
 
-    private void showStyled(AlertDialog dialog) {
-        dialog.show();
-        styleDialog(dialog);
-    }
-
-    /** Translucent dark glass panel, accent focus highlight. */
-    private void styleDialog(AlertDialog d) {
-        android.view.Window win = d.getWindow();
-        if (win == null) return;
-        int accent = Color.WHITE; // the home's focus look: a white ring
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.argb(248, 20, 22, 28));
-        bg.setCornerRadius(dp(20));
-        bg.setStroke(dp(1), Color.argb(28, 255, 255, 255));
-        win.setBackgroundDrawable(bg);
-        final android.view.Window shown = win;
-        win.getDecorView().post(new Runnable() { @Override public void run() { // a long list must not touch the screen edges
-            int max = Math.round(getResources().getDisplayMetrics().heightPixels * .86f);
-            if (shown.getDecorView().getHeight() > max) shown.setLayout(shown.getAttributes().width, max);
-        } });
-        View decor = win.getDecorView();
-        Fonts.apply(decor);
-        View title = decor.findViewById(getResources().getIdentifier("alertTitle", "id", "android"));
-        if (title instanceof TextView) {
-            ((TextView) title).setTextColor(TEXT);
-            ((TextView) title).setTextSize(22);
-            ((TextView) title).setTypeface(Fonts.bold(this));
-        }
-        View message = decor.findViewById(android.R.id.message);
-        if (message instanceof TextView) ((TextView) message).setTextColor(TEXT);
-        ListView list = d.getListView();
-        if (list != null) list.setSelector(focusRing(accent, 26, 12));
-        for (int which : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
-            Button b = d.getButton(which);
-            if (b == null) continue;
-            StateListDrawable states = new StateListDrawable();
-            states.addState(new int[]{android.R.attr.state_focused}, focusRing(accent, 26, 24));
-            states.addState(new int[]{android.R.attr.state_pressed}, focusRing(accent, 26, 24));
-            states.addState(new int[0], new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-            b.setBackground(states);
-            b.setAllCaps(false);
-            b.setTextColor(TEXT);
-            b.setTypeface(Fonts.bold(this));
-        }
-    }
-
-    private GradientDrawable focusRing(int accent, int alpha, int radiusDp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.argb(alpha, Color.red(accent), Color.green(accent), Color.blue(accent)));
-        g.setStroke(dp(2), accent);
-        g.setCornerRadius(dp(radiusDp));
-        return g;
-    }
-
-    private void requestHome() {
+    void requestHome() {
         if (showingDialog != null) showingDialog.dismiss();
         if (!category.equals("home")) selectCategory("home", false);
         View target = focusedApp != null ? focusedApp : (appViews.isEmpty() ? getWindow().getDecorView() : appViews.get(0));
@@ -1697,7 +1029,7 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         if (a != null) a.focusAt(RayGlobalControl.x(), RayGlobalControl.y());
     }
 
-    private boolean focusAt(double x, double y) {
+    boolean focusAt(double x, double y) {
         if (Double.isNaN(x) || Double.isInfinite(x) || Double.isNaN(y) || Double.isInfinite(y)
                 || x < 0 || x > 1 || y < 0 || y > 1) return false;
         int[] rootPos = new int[2];
@@ -1734,86 +1066,6 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
 
     static boolean isHomeActive() { return active != null; }
 
-    private String pairingUrl() {
-        String ip = RemoteServer.localIp();
-        return ip == null ? null : "http://" + ip + ":" + RemoteServer.PORT + "/ray#k=" + DimService.pairingKey(prefs);
-    }
-
-    private void showPairingDialog() { showPairingDialog(null); }
-
-    /**
-     * The pairing popup: a big QR and the 4-digit code, side by side. The code works only while this is open and is
-     * renewed if the popup outlives it. Opened from here or by a phone that tapped this TV (DimService.pairListener).
-     */
-    private void showPairingDialog(String hint) {
-        String url = pairingUrl();
-        String code = DimService.PAIR.startLocal(System.currentTimeMillis());
-        if (showingDialog != null) showingDialog.dismiss();
-        LinearLayout content = new LinearLayout(this);
-        content.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = Math.round(24 * unit);
-        content.setPadding(pad, pad, pad, pad / 2);
-        if (url != null) {
-            ImageView qr = new ImageView(this);
-            qr.setBackgroundColor(Color.WHITE);
-            int quiet = Math.round(10 * unit);
-            qr.setPadding(quiet, quiet, quiet, quiet);
-            qr.setImageBitmap(qrBitmap(url));
-            content.addView(qr, new LinearLayout.LayoutParams(Math.round(240 * unit), Math.round(240 * unit)));
-        }
-        LinearLayout side = new LinearLayout(this);
-        side.setOrientation(LinearLayout.VERTICAL);
-        side.setPadding(url == null ? 0 : Math.round(32 * unit), 0, 0, 0);
-        TextView message = stockText(url == null ? copy("Connect the TV to Wi-Fi to pair a phone", "Connetti la TV al Wi-Fi per collegare un telefono")
-                : hint != null ? hint : copy("Scan with the phone, or open RAY on the phone, choose this TV and type the code",
-                "Inquadra col telefono, oppure apri RAY sul telefono, scegli questa TV e scrivi il codice"), 19, Fonts.regular(this), TEXT);
-        message.setMaxWidth(Math.round(360 * unit));
-        side.addView(message);
-        pairCodeView = stockText(url == null || code == null ? "" : code, 72, Fonts.display(this, 500), TEXT);
-        pairCodeView.setLetterSpacing(.12f);
-        side.addView(pairCodeView);
-        content.addView(side);
-        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle(copy("Pair a phone", "Collega un telefono")).setView(content)
-                .setPositiveButton(copy("Close", "Chiudi"), null).create();
-        dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(android.content.DialogInterface dismissed) {
-                if (showingDialog == dialog) showingDialog = null;
-                if (pairDialog == dialog) {
-                    pairDialog = null;
-                    pairCodeView = null;
-                    main.removeCallbacks(pairRenew);
-                    DimService.PAIR.close();
-                }
-            }
-        });
-        showingDialog = dialog;
-        pairDialog = dialog;
-        main.removeCallbacks(pairRenew);
-        main.postDelayed(pairRenew, PinGate.TTL + 200);
-        showStyled(dialog);
-    }
-
-    private AlertDialog pairDialog;
-    private TextView pairCodeView;
-    private final Runnable pairRenew = new Runnable() {
-        @Override public void run() {
-            if (pairDialog == null) return;
-            String code = DimService.PAIR.startLocal(System.currentTimeMillis());
-            if (pairCodeView != null) pairCodeView.setText(code);
-            main.postDelayed(this, PinGate.TTL + 200);
-        }
-    };
-    /** A phone opened or finished the pairing window: follows it with the popup, shown over whatever is on the home. */
-    private final Runnable pairWindow = new Runnable() {
-        @Override public void run() {
-            if (active != RayLauncherActivity.this || isFinishing() || isDestroyed()) return;
-            String code = DimService.pairCode();
-            if (code == null) { if (pairDialog != null) pairDialog.dismiss(); }
-            else if (pairDialog == null) showPairingDialog(null);
-            else if (pairCodeView != null) pairCodeView.setText(code);
-        }
-    };
-
     /** Notification access lets RAY see and control other apps' media sessions; usage access tells which app is on screen. */
     static void openMediaAccess(Context context) {
         for (String action : new String[]{"android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS",
@@ -1845,16 +1097,6 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         }
     }
 
-    private Bitmap qrBitmap(String value) {
-        if (RayDemo.on(this)) value = "https://example.com/ray"; // demo: the pairing code must not carry the real address
-        QrCode code = QrCode.encodeText(value, QrCode.Ecc.MEDIUM);
-        int border = 4, size = code.size + border * 2;
-        int[] pixels = new int[size * size];
-        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
-            pixels[y * size + x] = code.getModule(x - border, y - border) ? Color.BLACK : Color.WHITE;
-        return Bitmap.createScaledBitmap(Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888), size * 5, size * 5, false);
-    }
-
     private TextView label(String text, int size, int color) {
         TextView view = new TextView(this);
         view.setText(text);
@@ -1863,21 +1105,13 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
         return view;
     }
 
-    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-
-    private String copy(String en, String it) { return I18n.t(en, it); }
+    String copy(String en, String it) { return I18n.t(en, it); }
 
     /** Weekday, day and month in the system language's own order, capitalised. */
     private static String longDate() {
         Locale l = Locale.getDefault();
         String d = new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(l, "EEEEdMMMM"), l).format(new java.util.Date());
         return d.isEmpty() ? d : d.substring(0, 1).toUpperCase(l) + d.substring(1);
-    }
-
-    private String greeting() {
-        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-        return hour >= 5 && hour < 13 ? copy("Good morning", "Buongiorno") : hour >= 13 && hour < 18 ? copy("Good afternoon", "Buon pomeriggio")
-                : hour >= 18 && hour < 23 ? copy("Good evening", "Buonasera") : copy("Good night", "Buonanotte");
     }
 
     @Override
@@ -1934,24 +1168,6 @@ public class RayLauncherActivity extends Activity implements View.OnClickListene
     private static final class PackageChanges extends BroadcastReceiver {
         private final RayLauncherActivity activity;
         PackageChanges(RayLauncherActivity activity) { this.activity = activity; }
-        @Override public void onReceive(Context context, Intent intent) { activity.refreshApps(); }
-    }
-
-    private static final class AppEntry implements Comparable<AppEntry> {
-        final String packageName;
-        final String name;
-        final Drawable icon;
-        final Drawable banner;
-        final int flags;
-        final int category;
-        AppEntry(String packageName, String name, Drawable icon, Drawable banner, int flags, int category) {
-            this.category = category;
-            this.packageName = packageName;
-            this.name = name;
-            this.icon = icon;
-            this.banner = banner;
-            this.flags = flags;
-        }
-        @Override public int compareTo(AppEntry other) { return name.compareToIgnoreCase(other.name); }
+        @Override public void onReceive(Context context, Intent intent) { activity.catalog.refresh(); }
     }
 }

@@ -55,7 +55,7 @@ Non-pointer commands receive an acknowledgement and then a fresh snapshot:
 | `remote.pointer` | `{"x":0..1,"y":0..1}` or `{"visible":false}` | Coordinates are normalized to the display and focus the nearest visible focusable view, including buttons. Explicit pointer updates force it visible; `visible:false` hides it. Over other apps, display requires Android overlay permission or an already-enabled RAY accessibility service. No per-frame ACK. |
 | `remote.motion` | `{"x":0..1,"y":0..1}` | Coordinates are normalized to the display and move the same pointer. It hides after 2 seconds idle; unchanged or sub-2-pixel jitter does not reset that timer, while cumulative movement over 2 pixels wakes it. Over other apps, display requires Android overlay permission or an already-enabled RAY accessibility service. No per-frame ACK. |
 | `filter.set` | subset of `{"on":bool,"red":0..100,"bright":5..100,"temp":1000..6500}` | Controls the screen filter. `brightness` is accepted as an alias of `bright`. |
-| `audio.set` | `/api/audio` fields | Delegates to current device audio capabilities. |
+| `audio.set` | `{"volume":0..max}` | Sets the device volume; `max` is `audio.volume.max` of the snapshot. |
 | `theme.set` | At least one of `{"skin":"<id from theme.skins>","remoteSkin":"match\|<skin id>","daynight":"auto\|day\|night"}` | Saves the launcher theme (bundled ids `cinema` = Horizon, `rivista` = Magazine, `lacca` = Lacquer, plus user skins). `color` and `style` are legacy fields still accepted for old clients. Invalid fields reject the whole command. |
 | `scene.apply` | `{"id":"cinema\|night\|reset"}` | Applies the built-in filter presets. |
 | `media.control` | `{"action":"play\|pause\|toggle\|next\|previous\|stop\|seek\|seekTo","ms":n}` | Transport of the media session of the app on screen (needs notification access). `seek` is relative, `seekTo` absolute. |
@@ -64,7 +64,7 @@ Non-pointer commands receive an acknowledgement and then a fresh snapshot:
 | `watch.open` | `{"index":n}` | Opens entry `n` of the Watch Next list behind `home` (below). |
 | `url.open` | `{"url":"https://…"}` | Opens a link on the TV (`ACTION_VIEW`, `BROWSABLE`, new task) in whatever app handles it. Only `http` and `https`, at most 2048 characters, a host is required; anything else answers `ok:false`. The Android app sends it when a link is shared to RAY from any app (share sheet, `ACTION_SEND` `text/plain`: the first `http(s)` link of the text goes to the TV in use; with no TV saved the phone shows a toast and sends nothing). |
 
-The accepted legacy short aliases include `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `apps`, `launch`, `touch`, `motion` and `recenter`. A top-level `command` field is also accepted. App launch, filter and audio commands use their dedicated handlers. Pointer display over other apps uses Android overlay permission or an already-enabled RAY accessibility service and does not depend on root. Injected global key events and clicks require the reported `globalInput` capability; ADB root alone does not grant this app privilege.
+The accepted legacy short aliases include `up`, `down`, `left`, `right`, `ok`, `back`, `home`, `apps`, `launch`, `touch`, `motion` and `recenter`. A top-level `command` field is also accepted. App launch, filter and volume commands use their dedicated handlers. Pointer display over other apps uses Android overlay permission or an already-enabled RAY accessibility service and does not depend on root. Injected global key events and clicks require the reported `globalInput` capability; ADB root alone does not grant this app privilege.
 
 ## VPN and Watch Next
 
@@ -90,7 +90,7 @@ UDP port 8767 on the TV carries only relative pointer motion (air mouse; layout 
 
 ## HTTP compatibility
 
-The HTTP routes are: `/api/info`, `/api/state`, `/api/set`, `/api/schedule`, `/api/days`, `/api/audio`. `/api/schedule` may hold the two flat slots (`model:"tv"`) written by the TV's own Night filter; an editor loads them as custom/off slots. `/api/info` may include additive RAY capability data. HTTP continues to use `X-Key`; WebSocket authenticates with the same pairing key in its first JSON message.
+The HTTP routes are: `/api/info`, `/api/state`, `/api/set`, `/api/schedule`. `/api/schedule` may hold the two flat slots (`model:"tv"`) written by the TV's own Night filter. `/api/info` may include additive RAY capability data. HTTP continues to use `X-Key`; WebSocket authenticates with the same pairing key in its first JSON message.
 
 ## Following a TV to a new address
 

@@ -1,18 +1,12 @@
 package dev.raylauncher;
 
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.PixelFormat;
-import android.graphics.Color;
-import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
-import android.view.View;
 import android.view.WindowManager;
 
 import org.json.JSONException;
@@ -32,7 +26,7 @@ final class RayGlobalControl {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Context app;
     private static WindowManager wm;
-    private static volatile Overlay pointer;
+    private static volatile PointerOverlay pointer;
     private static Context pointerOwner;
     private static boolean pointerFailed;
     private static boolean probeStarted;
@@ -70,7 +64,7 @@ final class RayGlobalControl {
     static boolean glide(float nx, float ny) {
         x = nx;
         y = ny;
-        Overlay p = pointer;
+        PointerOverlay p = pointer;
         return p != null && p.draw(nx, ny, false);
     }
 
@@ -252,31 +246,35 @@ final class RayGlobalControl {
                 try { wm.removeView(pointer); } catch (RuntimeException ignored) { }
                 pointer = null;
             }
-            if (pointer == null) {
-                Overlay created = new Overlay(owner);
-                wm = (WindowManager) owner.getSystemService(Context.WINDOW_SERVICE);
-                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                        -1, -1, accessibility ? 2032 : Build.VERSION.SDK_INT >= 26 ? 2038 : 2003,
-                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                                | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                        PixelFormat.TRANSLUCENT);
-                lp.gravity = Gravity.TOP | Gravity.LEFT;
-                lp.alpha = Compat.maxObscuringOpacity(app);
-                try {
-                    wm.addView(created, lp);
-                    pointer = created;
-                    pointerOwner = owner;
-                    pointerFailed = false;
-                } catch (RuntimeException e) {
-                    pointerFailed = true;
-                    return false;
-                }
-            }
+            if (pointer == null && !addPointer(owner, accessibility)) return false;
             pointer.draw(x, y, forceWake);
             return true;
+        }
+    }
+
+    /** Caller holds LOCK. */
+    private static boolean addPointer(Context owner, boolean accessibility) {
+        PointerOverlay created = new PointerOverlay(owner);
+        wm = (WindowManager) owner.getSystemService(Context.WINDOW_SERVICE);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                -1, -1, accessibility ? 2032 : Build.VERSION.SDK_INT >= 26 ? 2038 : 2003,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
+        lp.alpha = Compat.maxObscuringOpacity(app);
+        try {
+            wm.addView(created, lp);
+            pointer = created;
+            pointerOwner = owner;
+            pointerFailed = false;
+            return true;
+        } catch (RuntimeException e) {
+            pointerFailed = true;
+            return false;
         }
     }
 
@@ -284,34 +282,7 @@ final class RayGlobalControl {
         boolean available = false;
         String[] candidates = {"/system/xbin/su"};
         for (String candidate : candidates) {
-            Process process = null;
-            try {
-                ProcessBuilder builder = new ProcessBuilder(candidate, "0", "sh", "-c", "id -u");
-                process = builder.redirectErrorStream(true).start();
-                final BufferedReader output = new BufferedReader(new InputStreamReader(process.getInputStream()));
-                final String[] line = new String[1];
-                Thread reader = new Thread(new Runnable() {
-                    @Override public void run() {
-                        try { line[0] = output.readLine(); } catch (IOException ignored) { }
-                    }
-                }, "ray-root-probe-output");
-                reader.setDaemon(true);
-                reader.start();
-                long deadline = System.currentTimeMillis() + 1500;
-                while (System.currentTimeMillis() < deadline) {
-                    try {
-                        int exit = process.exitValue();
-                        reader.join(250);
-                        available = exit == 0 && "0".equals(line[0]);
-                        break;
-                    } catch (IllegalThreadStateException e) {
-                        Thread.sleep(20);
-                    }
-                }
-            } catch (Exception ignored) {
-            } finally {
-                closeProcess(process);
-            }
+            available = probeCandidate(candidate);
             if (available) {
                 synchronized (LOCK) { if (token == generation) helper = candidate; }
                 break;
@@ -326,6 +297,40 @@ final class RayGlobalControl {
         startRootShell(token);
     }
 
+    /** True when `candidate 0 sh -c "id -u"` answers 0 within 1.5 s. */
+    private static boolean probeCandidate(String candidate) {
+        boolean available = false;
+        Process process = null;
+        try {
+            ProcessBuilder builder = new ProcessBuilder(candidate, "0", "sh", "-c", "id -u");
+            process = builder.redirectErrorStream(true).start();
+            final BufferedReader output = new BufferedReader(new InputStreamReader(process.getInputStream()));
+            final String[] line = new String[1];
+            Thread reader = new Thread(new Runnable() {
+                @Override public void run() {
+                    try { line[0] = output.readLine(); } catch (IOException ignored) { }
+                }
+            }, "ray-root-probe-output");
+            reader.setDaemon(true);
+            reader.start();
+            long deadline = System.currentTimeMillis() + 1500;
+            while (System.currentTimeMillis() < deadline) {
+                try {
+                    int exit = process.exitValue();
+                    reader.join(250);
+                    available = exit == 0 && "0".equals(line[0]);
+                    break;
+                } catch (IllegalThreadStateException e) {
+                    Thread.sleep(20);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            closeProcess(process);
+        }
+        return available;
+    }
+
     private static void startRootShell(int token) {
         Process process = null;
         try {
@@ -334,18 +339,7 @@ final class RayGlobalControl {
             if (executable == null) return;
             ProcessBuilder builder = new ProcessBuilder(executable, "0", "sh");
             process = builder.redirectErrorStream(true).start();
-            final LinkedBlockingQueue<String> output = new LinkedBlockingQueue<String>();
-            final BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
-            Thread readThread = new Thread(new Runnable() {
-                @Override public void run() {
-                    try {
-                        String line;
-                        while ((line = reader.readLine()) != null) output.offer(line);
-                    } catch (IOException ignored) { }
-                }
-            }, "ray-root-shell-output");
-            readThread.setDaemon(true);
-            readThread.start();
+            final LinkedBlockingQueue<String> output = startOutputReader(process);
             BufferedWriter input = new BufferedWriter(new OutputStreamWriter(process.getOutputStream()));
             synchronized (LOCK) {
                 if (token != generation) { closeProcess(process); return; }
@@ -365,6 +359,22 @@ final class RayGlobalControl {
         } catch (Exception ignored) {
             closeProcess(process);
         }
+    }
+
+    private static LinkedBlockingQueue<String> startOutputReader(Process process) {
+        final LinkedBlockingQueue<String> output = new LinkedBlockingQueue<String>();
+        final BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
+        Thread readThread = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    String line;
+                    while ((line = reader.readLine()) != null) output.offer(line);
+                } catch (IOException ignored) { }
+            }
+        }, "ray-root-shell-output");
+        readThread.setDaemon(true);
+        readThread.start();
+        return output;
     }
 
     private static boolean runRootCommand(String command) {
@@ -428,7 +438,7 @@ final class RayGlobalControl {
      * RenderNode property change: no layout, no display-list re-record, no redraw of the launcher under it.
      */
     static final class Pointer extends android.widget.FrameLayout {
-        private final Arrow arrow;
+        private final PointerArrow arrow;
         private float anchorX, anchorY;
         private boolean positioned;
         private final Runnable idle = new Runnable() {
@@ -440,7 +450,7 @@ final class RayGlobalControl {
         Pointer(Context context) {
             super(context);
             float d = getResources().getDisplayMetrics().density;
-            arrow = new Arrow(context, d);
+            arrow = new PointerArrow(context, d);
             addView(arrow, new LayoutParams(Math.round(48 * d), Math.round(48 * d)));
             setWillNotDraw(true);
             setVisibility(INVISIBLE);
@@ -467,127 +477,6 @@ final class RayGlobalControl {
         @Override protected void onDetachedFromWindow() {
             MAIN.removeCallbacks(idle);
             super.onDetachedFromWindow();
-        }
-    }
-
-    /**
-     * The window's only view: a transparent SurfaceView the arrow is drawn into by whichever thread moves it (the
-     * air-mouse render thread), so a busy UI thread (focus changes, scene repaints) can no longer stall the pointer.
-     */
-    static final class Overlay extends android.view.SurfaceView implements android.view.SurfaceHolder.Callback {
-        private final Arrow arrow;
-        private int w, h;
-        private boolean ready;
-        private float anchorX = Float.NaN, anchorY, lastX, lastY;
-        volatile boolean shown;
-        private volatile long lastDraw;
-        private final Runnable idle = new Runnable() {
-            @Override public void run() {
-                long left = lastDraw + 2000 - android.os.SystemClock.uptimeMillis();
-                if (left > 0) { MAIN.postDelayed(this, left); return; }
-                hide();
-                RaySocket.stateChanged();
-            }
-        };
-        Overlay(Context context) {
-            super(context);
-            arrow = new Arrow(context, getResources().getDisplayMetrics().density);
-            setZOrderOnTop(true);
-            getHolder().setFormat(PixelFormat.TRANSLUCENT);
-            getHolder().addCallback(this);
-        }
-        /** Any thread. Draws the arrow at the normalized position; a sleeping pointer wakes on a move over 2 px or wake. */
-        synchronized boolean draw(float x, float y, boolean wake) {
-            if (!ready) return false;
-            if (!shown) {
-                float dx = (x - anchorX) * w, dy = (y - anchorY) * h;
-                if (!wake && dx * dx + dy * dy <= 4) return true; // NaN anchor: first time always shows
-                anchorX = x;
-                anchorY = y;
-                shown = true;
-                MAIN.removeCallbacks(idle);
-                MAIN.postDelayed(idle, 2000);
-            }
-            lastDraw = android.os.SystemClock.uptimeMillis();
-            paint(x, y);
-            return true;
-        }
-        synchronized void hide() {
-            if (!shown) return;
-            shown = false;
-            if (ready) paint(-1, -1);
-        }
-        private void paint(float x, float y) { // caller holds the lock
-            lastX = x;
-            lastY = y;
-            android.view.SurfaceHolder holder = getHolder();
-            Canvas c;
-            try { c = holder.getSurface().lockHardwareCanvas(); }
-            catch (RuntimeException e) { c = holder.lockCanvas(); }
-            if (c == null) return;
-            c.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR); // note: whole surface; a hardware canvas has no dirty rect, GPU clear is cheap
-            if (x >= 0) {
-                c.save();
-                c.translate(x * (w - 1) - arrow.hot, y * (h - 1) - arrow.hot);
-                arrow.onDraw(c);
-                c.restore();
-            }
-            holder.getSurface().unlockCanvasAndPost(c);
-        }
-        @Override public void surfaceCreated(android.view.SurfaceHolder holder) { }
-        @Override public synchronized void surfaceChanged(android.view.SurfaceHolder holder, int format, int width, int height) {
-            w = width;
-            h = height;
-            ready = true;
-            paint(shown ? lastX : -1, lastY);
-        }
-        @Override public synchronized void surfaceDestroyed(android.view.SurfaceHolder holder) { ready = false; }
-        @Override protected void onDetachedFromWindow() {
-            MAIN.removeCallbacks(idle);
-            super.onDetachedFromWindow();
-        }
-    }
-
-    /** The arrow itself, drawn once with its tip at (hot, hot). */
-    private static final class Arrow extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path arrow = new Path();
-        private final Drawable systemArrow;
-        final float hot;
-        private final float d;
-        Arrow(Context context, float d) {
-            super(context);
-            this.d = d;
-            hot = 5 * d;
-            Drawable icon = null;
-            int id = getResources().getIdentifier("pointer_arrow", "drawable", "android");
-            if (id != 0) try { icon = getResources().getDrawable(id, context.getTheme()); }
-            catch (RuntimeException ignored) { }
-            systemArrow = icon;
-        }
-        @Override protected void onDraw(Canvas canvas) {
-            if (systemArrow != null) {
-                systemArrow.setBounds(0, 0, systemArrow.getIntrinsicWidth(), systemArrow.getIntrinsicHeight());
-                systemArrow.draw(canvas);
-                return;
-            }
-            float px = hot, py = hot;
-            arrow.reset();
-            arrow.moveTo(px, py);
-            arrow.lineTo(px, py + 22 * d);
-            arrow.lineTo(px + 6 * d, py + 17 * d);
-            arrow.lineTo(px + 10 * d, py + 25 * d);
-            arrow.lineTo(px + 14 * d, py + 23 * d);
-            arrow.lineTo(px + 10 * d, py + 15 * d);
-            arrow.lineTo(px + 18 * d, py + 15 * d);
-            arrow.close();
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2 * d);
-            paint.setColor(Color.BLACK);
-            canvas.drawPath(arrow, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.WHITE);
-            canvas.drawPath(arrow, paint);
         }
     }
 }

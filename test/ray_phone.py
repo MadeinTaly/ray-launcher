@@ -41,18 +41,6 @@ def moved(seconds=1.0):
     return b["movedX"] - a["movedX"], b["movedY"] - a["movedY"], b["sensorEvents"] - a["sensorEvents"]
 
 
-def tap_text(*labels):
-    adb(PHONE, "shell", "uiautomator", "dump", "/data/local/tmp/ui.xml")
-    xml = adb(PHONE, "shell", "cat", "/data/local/tmp/ui.xml")
-    for label in labels:
-        m = re.search(r'(?:text|content-desc)="%s[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"' % label, xml)
-        if m:
-            x0, y0, x1, y1 = map(int, m.groups())
-            adb(PHONE, "shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
-            return True
-    return False
-
-
 # link the phone to the TV as a scanned QR would
 adb(TV, "shell", "am", "start", "-n", PKG + "/.RayLauncherActivity")
 time.sleep(5)

@@ -46,8 +46,6 @@ final class Fonts {
     /** Clock, titles and buttons of the animated themes (SIL OFL). */
     static Typeface chakra(Context c) { return load(c, "ChakraPetch-SemiBold.ttf", 600, "sans-serif-medium"); }
 
-    static Typeface mono(Context c) { return Typeface.MONOSPACE; }
-
     /** Sets the app typeface on every text of a view tree, keeping bold where it was bold. */
     static void apply(View v) {
         if (v instanceof TextView) {

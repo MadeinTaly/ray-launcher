@@ -1,7 +1,5 @@
 package dev.raylauncher;
 
-import java.util.Arrays;
-
 /**
  * Which schedule slot is active, same normative algorithm as the dayrhythm library (docs/API.md, section 7.5)
  * and checked against its conformance vectors (test/ScheduleMathTest.java). Pure Java, no Android types.
@@ -107,8 +105,4 @@ final class ScheduleMath {
     }
 
     static final String[] WEEKDAYS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"};
-
-    static int weekdayIndex(String key) {
-        return Arrays.asList(WEEKDAYS).indexOf(key);
-    }
 }

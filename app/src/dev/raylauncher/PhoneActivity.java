@@ -6,10 +6,6 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
-import android.hardware.Sensor;
-import android.hardware.SensorEvent;
-import android.hardware.SensorEventListener;
-import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -35,9 +31,9 @@ import static dev.raylauncher.MainActivity.t;
 /**
  * Phone remote, hosted in the app WebView. One screen decides what is shown: the RAY page of the chosen TV when it
  * answers, otherwise the RAY connect screen (assets/ray.html on this phone, #local mode) where TVs are chosen and
- * paired. The local device manager (app.html) is reached from a link on that screen.
+ * paired.
  */
-public class PhoneActivity extends Activity implements DialogInterface.OnClickListener, SensorEventListener {
+public class PhoneActivity extends Activity implements DialogInterface.OnClickListener {
     static final String UA_SUFFIX = " RayApp/1";
     static final String LAST_DEVICE = "ray_phone_device";
     private static final int SCAN = 1;
@@ -48,20 +44,14 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
     private static final Pattern KEY = Pattern.compile("[0-9a-f]{1,128}");
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final float[] rotation = new float[9];
-    private final float[] orientation = new float[3];
     private SharedPreferences prefs;
     private WebView web;
     private AppWebClient client;
     private Discovery discovery;
+    private PhoneAirMouse mouse;
     private SeekBar sensitivityInput;
-    private SensorManager sensors;
-    private Sensor rotationSensor;
-    private Sensor gyroSensor;
-    private Sensor accelSensor;
-    /** The user left the TV: connect screen (or the manager). false: the saved TV, if it answers. */
+    /** The user left the TV: connect screen. false: the saved TV, if it answers. */
     private boolean localPage;
-    private boolean manager;
     private boolean started;
     /** The TV page is loaded (not the connect screen). */
     private boolean onTv;
@@ -71,14 +61,6 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
     private volatile int gen; // a newer open() drops the probe of an older one
     private boolean resumed;
     private boolean rayPage;
-    private boolean sensorRunning;
-    private volatile boolean calibrated;
-    private boolean motionEnabled;
-    private final RayMotionMath.Integrator integrator = new RayMotionMath.Integrator(); // sensor thread only
-    private volatile int sens = 100;
-    private RayPointerSender udp;
-    private android.os.HandlerThread sensorThread;
-    private Handler sensorHandler;
     private final Runnable reopen = new Runnable() {
         @Override public void run() {
             open();
@@ -88,7 +70,7 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
-        if (resumed && rayPage && motionEnabled // Motion on: the volume keys are its buttons, always
+        if (resumed && rayPage && mouse.enabled // Motion on: the volume keys are its buttons, always
                 && (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 RayDebug.log(code == KeyEvent.KEYCODE_VOLUME_DOWN ? "volume key: select" : "volume key: recenter");
@@ -115,7 +97,13 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         prefs = getSharedPreferences(DimService.PREFS, MODE_PRIVATE);
         getWindow().setStatusBarColor(RAY_BG);
         getWindow().setNavigationBarColor(RAY_BG);
+        buildWebView();
+        createDiscovery();
+        mouse = new PhoneAirMouse(this, prefs, main, web);
+        handleIntent(getIntent());
+    }
 
+    private void buildWebView() {
         FrameLayout body = new FrameLayout(this);
         body.setBackgroundColor(RAY_BG);
         web = new WebView(this);
@@ -131,7 +119,9 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         body.addView(web, new FrameLayout.LayoutParams(-1, -1));
         Compat.padForSystemBars(body);
         setContentView(body);
+    }
 
+    private void createDiscovery() {
         // a saved TV seen at a new address: the open page follows it
         discovery = new Discovery(this, prefs, new Runnable() {
             @Override public void run() {
@@ -142,12 +132,6 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
                 });
             }
         });
-        sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
-        // air mouse: raw gyroscope; the game rotation vector (no magnetometer) only when there is no gyroscope
-        rotationSensor = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
-        gyroSensor = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-        accelSensor = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        handleIntent(getIntent());
     }
 
     @Override
@@ -178,7 +162,7 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         if (web == null) { super.onPause(); return; }
         resumed = false;
         stopMotion();
-        motionEnabled = false; // the page is told too: page and field stay in step
+        mouse.enabled = false; // the page is told too: page and field stay in step
         syncMotionState();
         web.onPause();
         main.removeCallbacks(reopen);
@@ -193,14 +177,13 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         super.onDestroy();
     }
 
-    /** From a TV or the manager back to the connect screen (its own steps first), then out. */
+    /** From a TV back to the connect screen (its own steps first), then out. */
     @Override
     public void onBackPressed() {
         web.evaluateJavascript("window.RayBack&&window.RayBack()", new ValueCallback<String>() {
             @Override public void onReceiveValue(String consumed) {
                 if ("true".equals(consumed)) return;
-                if (manager) showConnect();
-                else PhoneActivity.super.onBackPressed();
+                PhoneActivity.super.onBackPressed();
             }
         });
     }
@@ -246,8 +229,8 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
     private void show(JSONObject device, boolean up) {
         failed = false;
         stopMotion();
-        motionEnabled = false;
-        calibrated = false;
+        mouse.enabled = false;
+        mouse.recalibrate();
         onTv = up;
         rayPage = false;
         if (!up && sharedUrl != null) { // TV off: the link is dropped, it must not open later
@@ -263,8 +246,7 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         String key = DimService.pairingKey(prefs);
         String extra = !notice.isEmpty() ? notice : device != null ? "&down=" + Uri.encode(id(device)) : "";
         notice = "";
-        web.loadUrl(manager ? LOOPBACK + "/app.html?r=" + System.currentTimeMillis() + "#k=" + key
-                : LOOPBACK + "/ray#local=" + key + extra);
+        web.loadUrl(LOOPBACK + "/ray#local=" + key + extra);
     }
 
     private JSONObject selectedDevice() {
@@ -297,13 +279,6 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
 
     private void showConnect() {
         localPage = true;
-        manager = false;
-        open();
-    }
-
-    private void showLocalManager() {
-        localPage = true;
-        manager = true;
         open();
     }
 
@@ -313,7 +288,6 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         if (device == null || target(device) == null) return;
         prefs.edit().putString(LAST_DEVICE, id).apply();
         localPage = false;
-        manager = false;
         if (device.optString("did").isEmpty() || device.optString("name").equals(device.optString("host")))
             new Thread(new InfoFetch(this, main, device.optString("host"), device.optInt("port"), device.optString("key"))).start();
         if (started) open();
@@ -364,7 +338,6 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         try {
             if ("settings/motion".equals(what)) showSensitivity();
             else if ("devices/select".equals(what)) showConnect();
-            else if ("manager".equals(what)) showLocalManager();
             else if (what.startsWith("open/")) openDevice(Uri.decode(what.substring(5)));
             else if ("rejected".equals(what)) keyRejected();
             else if ("scan".equals(what)) scan();
@@ -394,7 +367,9 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
             return;
         }
         try { startActivity(new Intent("android.media.action.STILL_IMAGE_CAMERA")); }
-        catch (RuntimeException e) { web.evaluateJavascript("window.mbNotice && window.mbNotice('noCamera')", null); }
+        catch (RuntimeException e) {
+            android.widget.Toast.makeText(this, t("No camera app found", "Nessuna app fotocamera"), android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
@@ -404,7 +379,7 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         String text = data.getStringExtra("SCAN_RESULT");
         String id = text == null ? null : Devices.addLink(prefs, Uri.parse(text.trim()));
         if (id == null) {
-            web.evaluateJavascript("window.mbNotice && window.mbNotice('badLink')", null);
+            android.widget.Toast.makeText(this, t("Not a RAY link", "Non è un link RAY"), android.widget.Toast.LENGTH_LONG).show();
             return;
         }
         openDevice(id);
@@ -431,7 +406,7 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
             return;
         }
         sharedUrl = link.group();
-        if (localPage) { localPage = false; manager = false; if (started) open(); }
+        if (localPage) { localPage = false; if (started) open(); }
         else if (rayPage) {
             web.evaluateJavascript("window.RayShare&&window.RayShare(" + JSONObject.quote(sharedUrl) + ")", null);
             sharedUrl = null;
@@ -455,14 +430,13 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         if (device == null) return;
         if (did.matches("[0-9a-f]{1,32}")) Devices.setField(prefs, host, port, "did", did);
         if (device.optString("name").equals(host)) Devices.rename(prefs, host, port, Devices.cleanName(name));
-        web.evaluateJavascript("window.mbDevicesChanged && window.mbDevicesChanged()", null);
     }
 
     @Override
     public void onClick(DialogInterface dialog, int which) {
         if (which != DialogInterface.BUTTON_NEGATIVE && sensitivityInput != null) {
-            sens = Math.max(1, sensitivityInput.getProgress());
-            prefs.edit().putInt("ray_motion_sensitivity", sens).apply();
+            mouse.sens = Math.max(1, sensitivityInput.getProgress());
+            prefs.edit().putInt("ray_motion_sensitivity", mouse.sens).apply();
         }
         sensitivityInput = null;
     }
@@ -489,102 +463,43 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
     }
 
     private void setMotionEnabled(boolean enabled) {
-        motionEnabled = enabled;
-        if (motionEnabled) startMotion(); else stopMotion();
+        mouse.enabled = enabled;
+        if (mouse.enabled) startMotion(); else stopMotion();
         syncMotionState();
     }
 
     private void syncMotionState() {
         if (rayPage) {
-            boolean available = rotationSensor != null || gyroSensor != null;
-            web.evaluateJavascript("window.RayNativeMotionEnabled&&window.RayNativeMotionEnabled(" + motionEnabled
+            boolean available = mouse.available();
+            web.evaluateJavascript("window.RayNativeMotionEnabled&&window.RayNativeMotionEnabled(" + mouse.enabled
                     + "," + available + ")", null);
         }
     }
 
     /** Pointer back to the centre of the TV (absolute, over the WebSocket) and the integrator restarted. */
     private void recenter() {
-        calibrated = false;
+        mouse.recalibrate();
         web.evaluateJavascript("window.RayNativeRecenter&&window.RayNativeRecenter()", null);
     }
 
     private void startMotion() {
-        if (!resumed || !rayPage || !motionEnabled || sensors == null || sensorRunning) return;
-        sens = Math.max(1, Math.min(400, prefs.getInt("ray_motion_sensitivity", 100)));
-        JSONObject device = selectedDevice();
-        if (device != null && udp == null) {
-            udp = new RayPointerSender(device.optString("host"), device.optString("key"), new RayPointerSender.Fallback() {
-                @Override public void send(final int dx, final int dy) {
-                    main.post(new Runnable() { @Override public void run() {
-                        web.evaluateJavascript("window.RayNativeDelta&&window.RayNativeDelta(" + dx + "," + dy + ")", null);
-                    } });
-                }
-            });
-            udp.start();
-        }
-        // own thread at the sensor's full rate: a busy UI thread (WebView) can no longer delay or batch the samples
-        sensorThread = new android.os.HandlerThread("ray-sensor", android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
-        sensorThread.start();
-        sensorHandler = new Handler(sensorThread.getLooper());
-        final int fastest = SensorManager.SENSOR_DELAY_FASTEST;
-        if (gyroSensor != null) {
-            sensorRunning = sensors.registerListener(this, gyroSensor, fastest, sensorHandler);
-            if (accelSensor != null) sensors.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_GAME, sensorHandler);
-        } else if (rotationSensor != null) sensorRunning = sensors.registerListener(this, rotationSensor, fastest, sensorHandler);
-        calibrated = false;
-        if (sensorRunning) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (!resumed || !rayPage || !mouse.canStart()) return;
+        mouse.start(selectedDevice());
     }
 
     private void stopMotion() {
-        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (sensorRunning && sensors != null) sensors.unregisterListener(this);
-        sensorRunning = false;
-        if (sensorThread != null) { sensorThread.quitSafely(); sensorThread = null; }
-        if (udp != null) { udp.stop(); udp = null; }
+        mouse.stop();
     }
 
     private static volatile PhoneActivity current;
-    private volatile double movedX, movedY;
-    private volatile long sensorEvents;
 
     /** This phone as it is now, for the debug channel: page, motion, where "up" is and how far the pointer was sent. */
     static org.json.JSONObject debugPhone() throws org.json.JSONException {
         PhoneActivity a = current;
         if (a == null) return new org.json.JSONObject().put("active", false);
-        float[] up = a.integrator.up();
-        return new org.json.JSONObject().put("active", a.resumed).put("rayPage", a.rayPage).put("localPage", a.localPage)
-                .put("motion", a.motionEnabled).put("sensor", a.sensorRunning).put("sensorEvents", a.sensorEvents)
-                .put("up", up == null ? "unknown" : up[0] + "," + up[1] + "," + up[2]).put("sens", a.sens)
-                .put("movedX", a.movedX).put("movedY", a.movedY).put("udpAlive", a.udp != null && a.udp.alive())
-                .put("savedDevices", Devices.load(a.prefs).length());
+        org.json.JSONObject out = new org.json.JSONObject().put("active", a.resumed).put("rayPage", a.rayPage)
+                .put("localPage", a.localPage);
+        a.mouse.debug(out);
+        return out.put("savedDevices", Devices.load(a.prefs).length());
     }
-
-    @Override
-    public void onSensorChanged(SensorEvent event) {
-        int type = event.sensor.getType();
-        float[] v = event.values;
-        if (type == Sensor.TYPE_ACCELEROMETER) { integrator.gravity(v[0], v[1], v[2]); return; }
-        if (!calibrated) {
-            calibrated = true;
-            integrator.reset();
-            RayPointerSender u = udp;
-            if (u != null) u.reset();
-        }
-        boolean moved;
-        if (type == Sensor.TYPE_GYROSCOPE) moved = integrator.gyro(v[0], v[1], v[2], event.timestamp, sens);
-        else {
-            SensorManager.getRotationMatrixFromVector(rotation, v);
-            SensorManager.getOrientation(rotation, orientation);
-            moved = integrator.angles(orientation[0], orientation[1], event.timestamp, sens);
-        }
-        RayPointerSender u = udp;
-        if (moved && u != null) u.add(integrator.dx, integrator.dy);
-        if (RayDebug.open) { sensorEvents++; if (moved) { movedX += integrator.dx; movedY += integrator.dy; } }
-    }
-
-    private static float clamp(float value, float min, float max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
-    @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
 }

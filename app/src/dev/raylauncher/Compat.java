@@ -90,10 +90,6 @@ final class Compat {
         }
     }
 
-    static boolean needsAccessibilityHint() {
-        return Build.VERSION.SDK_INT >= 31 && DimAccessibilityService.instance == null;
-    }
-
     /**
      * Rough kind of this device for the phone app's icons: "projector", "tv", "tablet" or "phone". A TV box counts as
      * a projector when its build names or an installed package say so (projector firmwares ship a projector service).

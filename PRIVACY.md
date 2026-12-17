@@ -61,11 +61,11 @@ Android cannot downgrade an app. Installs from F-Droid never run the check.
 - **Usage access (`PACKAGE_USAGE_STATS`, optional):** tells your paired phone which app is on screen. No history is kept.
 - **Display over other apps (`SYSTEM_ALERT_WINDOW`) and accessibility service (optional):** used only to draw the
   pointer, the on-screen display and the screen filter above other apps. The service does not read screen content or input.
-- **Audio (`MODIFY_AUDIO_SETTINGS`, optional `DUMP`):** sound effects are applied to the device audio. If you grant
-  `DUMP` with adb, RAY reads which audio sessions are playing, on the device only.
 - **`WRITE_SECURE_SETTINGS` (optional, only if you grant it with adb):** lets the Enable button switch on the RAY
   accessibility service by itself. Nothing else is changed.
 - **Run at startup and foreground service:** restore your settings and keep the remote and the filter running.
+- **MidnightBeam (optional):** if MidnightBeam (`dev.midnightbeam`) is installed on the same device, the two apps keep
+  the screen filter settings in step through the device itself, with no network, and only one of them draws the filter.
 - **VPN status:** RAY only shows whether a VPN is active; it does not inspect traffic.
 - Links in the settings open web pages in your browser only when you tap them.
 
@@ -84,7 +84,7 @@ Since RAY keeps your data only on your own devices, you control it directly: cle
 erase everything. For weather, withdraw consent as described above. For questions, open an issue on
 https://github.com/MadeinTaly/ray-launcher/issues
 
-Last updated: 2026-11-05
+Last updated: 2026-12-17
 
 ---
 
@@ -108,7 +108,8 @@ richieste a internet sono il meteo facoltativo (solo dopo il tuo consenso esplic
 - **Accesso completo (facoltativo, spento di default):** usa l'ADB aperto del dispositivo stesso per darsi i permessi e leggere "continua a guardare" e i proposti delle app; in piu scarica le copertine dagli indirizzi pubblicati dalle app, che quindi vedono l'IP della TV. Si disattiva dalle Impostazioni.
 - **Sul dispositivo:** impostazioni, programmazione, chiave di abbinamento, elenco delle TV abbinate, app installate,
   voci "Continua a guardare" (copertine locali `content://`), sessioni multimediali. Nulla lascia la tua rete.
-- **Permessi facoltativi** (sovrapposizione, accessibilita, accesso all'utilizzo, notifiche, Watch Next, audio):
+- **MidnightBeam (facoltativo):** se sullo stesso dispositivo c'è MidnightBeam (`dev.midnightbeam`), le due app tengono allineate le impostazioni del filtro tramite il dispositivo stesso, senza rete, e solo una delle due disegna il filtro.
+- **Permessi facoltativi** (sovrapposizione, accessibilita, accesso all'utilizzo, notifiche, Watch Next):
   servono solo alla funzione indicata e non leggono contenuti dello schermo ne testo delle notifiche.
 - **Diritti:** i dati sono solo sui tuoi dispositivi: cancella i dati dell'app o disinstalla per eliminarli tutti.
 

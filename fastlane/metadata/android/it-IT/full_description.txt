@@ -10,12 +10,11 @@ RAY è un launcher leggero e open source per Android TV, con app companion per i
 * Sulla TV niente chiede un telefono. Abbina con QR o codice a 4 cifre, oppure dal browser: nessun account
 * Schede Telecomando, Sul TV (controlli di riproduzione, continua a guardare e proposti dell'app in primo piano) e Impostazioni; condividi un link da qualsiasi app per aprirlo sulla TV
 * <b>Mouse ad aria</b>: muovi un puntatore sulla TV con i movimenti del telefono (facoltativo), anche sopra le altre app
-* Trova le TV sulla rete e può copiare le impostazioni su più TV
+* Trova le TV sulla rete e ricorda quelle abbinate
 
-<b>Filtro schermo e programmazione</b>
+<b>Filtro schermo</b>
 * Filtro caldo (rosso) e dimmer sopra ogni app, video compresi, con luminosità e temperatura colore
-* Programmazione giornaliera o settimanale con transizioni graduali, applicata dalla TV stessa, anche a telefono spento
-* Effetti audio (equalizzatore, bassi, virtualizzatore, loudness) sui dispositivi che li supportano
+* Scene e Filtro notturno con orari Dalle/Alle, applicati dalla TV stessa, anche a telefono spento
 
 <b>Privacy</b>
 * Nessun account, nessun tracker, nessuna pubblicità, nessun SDK di terze parti

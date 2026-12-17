@@ -164,34 +164,38 @@ final class RayMedia {
         result.put("access", true).put("session", true);
         MediaMetadata metadata = controller.getMetadata();
         PlaybackState state = controller.getPlaybackState();
-        if (metadata != null) {
-            String title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE);
-            if (title == null) title = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
-            String subtitle = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
-            if (subtitle == null) subtitle = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
-            if (title == null && metadata.getDescription() != null && metadata.getDescription().getTitle() != null)
-                title = metadata.getDescription().getTitle().toString();
-            result.put("title", title == null ? "" : title).put("subtitle", subtitle == null ? "" : subtitle)
-                    .put("duration", metadata.getLong(MediaMetadata.METADATA_KEY_DURATION));
-            String uri = metadata.getString(MediaMetadata.METADATA_KEY_ART_URI);
-            if (uri == null) uri = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI);
-            if (uri == null) uri = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI);
-            if (uri != null && uri.startsWith("http")) result.put("art", uri);
-            else if (keepArt(metadata)) result.put("art", "/media-art?id=" + artId);
-        }
-        if (state != null) {
-            long position = state.getPosition();
-            if (state.getState() == PlaybackState.STATE_PLAYING && position >= 0)
-                position += (long) ((SystemClock.elapsedRealtime() - state.getLastPositionUpdateTime()) * state.getPlaybackSpeed());
-            long actions = state.getActions();
-            result.put("playing", state.getState() == PlaybackState.STATE_PLAYING
-                            || state.getState() == PlaybackState.STATE_BUFFERING)
-                    .put("position", position).put("speed", state.getPlaybackSpeed())
-                    .put("canSeek", (actions & PlaybackState.ACTION_SEEK_TO) != 0)
-                    .put("canNext", (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0)
-                    .put("canPrevious", (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0);
-        }
+        if (metadata != null) putMetadata(result, metadata);
+        if (state != null) putPlayback(result, state);
         return result;
+    }
+
+    private static void putMetadata(JSONObject result, MediaMetadata metadata) throws JSONException {
+        String title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE);
+        if (title == null) title = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+        String subtitle = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        if (subtitle == null) subtitle = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE);
+        if (title == null && metadata.getDescription() != null && metadata.getDescription().getTitle() != null)
+            title = metadata.getDescription().getTitle().toString();
+        result.put("title", title == null ? "" : title).put("subtitle", subtitle == null ? "" : subtitle)
+                .put("duration", metadata.getLong(MediaMetadata.METADATA_KEY_DURATION));
+        String uri = metadata.getString(MediaMetadata.METADATA_KEY_ART_URI);
+        if (uri == null) uri = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI);
+        if (uri == null) uri = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI);
+        if (uri != null && uri.startsWith("http")) result.put("art", uri);
+        else if (keepArt(metadata)) result.put("art", "/media-art?id=" + artId);
+    }
+
+    private static void putPlayback(JSONObject result, PlaybackState state) throws JSONException {
+        long position = state.getPosition();
+        if (state.getState() == PlaybackState.STATE_PLAYING && position >= 0)
+            position += (long) ((SystemClock.elapsedRealtime() - state.getLastPositionUpdateTime()) * state.getPlaybackSpeed());
+        long actions = state.getActions();
+        result.put("playing", state.getState() == PlaybackState.STATE_PLAYING
+                        || state.getState() == PlaybackState.STATE_BUFFERING)
+                .put("position", position).put("speed", state.getPlaybackSpeed())
+                .put("canSeek", (actions & PlaybackState.ACTION_SEEK_TO) != 0)
+                .put("canNext", (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0)
+                .put("canPrevious", (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0);
     }
 
     /** Keeps the session's artwork bitmap as a small JPEG for /media-art; false when there is none. */
