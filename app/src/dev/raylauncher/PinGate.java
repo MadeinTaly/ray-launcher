@@ -27,12 +27,23 @@ final class PinGate {
         pin = null;
     }
 
-    /** Someone at the TV asked for a code: always works, whatever a client on the network did before. */
+    /**
+     * Someone at the TV asked for a code: always works, whatever a client on the network did before. The home also calls
+     * it to show the code of a window a phone opened: that one keeps its end and still counts as a network window.
+     */
     synchronized String startLocal(long now) {
-        if (!open(now)) create();
-        local = true;
-        expires = now + TTL;
+        if (!open(now)) {
+            create();
+            local = true;
+        }
+        if (local) expires = now + TTL;
         return pin;
+    }
+
+    /** The popup outlived its code: a new one if someone at the TV opened it, null (close it) if a phone did. */
+    synchronized String renew(long now) {
+        open(now);
+        return local ? startLocal(now) : null;
     }
 
     private void create() {
@@ -79,7 +90,7 @@ final class PinGate {
 
     synchronized boolean open(long now) {
         if (pin != null && now >= expires) {
-            if (!local) refuse(now);
+            if (!local) refuse(expires);
             pin = null;
         }
         return pin != null;

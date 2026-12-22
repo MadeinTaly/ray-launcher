@@ -22,7 +22,7 @@ import java.util.Map;
  * NsdManager discovery plus a Wi-Fi multicast lock, services resolved one at a time). A saved TV seen at a new
  * address is moved there at once; TVs not saved yet are listed for "Add device" (GET /api/discovered).
  */
-final class Discovery implements NsdManager.DiscoveryListener, NsdManager.ResolveListener {
+final class Discovery {
     /** Devices seen in this session, by id: {id, name, type, host, port}. */
     private static final Map<String, JSONObject> FOUND = new LinkedHashMap<>();
 
@@ -34,7 +34,7 @@ final class Discovery implements NsdManager.DiscoveryListener, NsdManager.Resolv
     private final Runnable moved; // called on a background thread after a saved TV was moved to a new address
     private final ArrayDeque<NsdServiceInfo> queue = new ArrayDeque<>();
     private boolean running;
-    private boolean resolving;
+    private Listener discovery, resolver; // resolver: the resolve in progress
 
     Discovery(Context context, SharedPreferences prefs, Runnable moved) {
         this.prefs = prefs;
@@ -49,7 +49,12 @@ final class Discovery implements NsdManager.DiscoveryListener, NsdManager.Resolv
         if (running || nsd == null) return;
         try {
             if (lock != null) lock.acquire();
-            nsd.discoverServices(Advertiser.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, this);
+            synchronized (FOUND) {
+                FOUND.clear(); // the phone may be on another network now
+            }
+            resolver = null;
+            discovery = new Listener();
+            nsd.discoverServices(Advertiser.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery);
             running = true;
         } catch (RuntimeException e) {
             release();
@@ -61,7 +66,7 @@ final class Discovery implements NsdManager.DiscoveryListener, NsdManager.Resolv
         running = false;
         queue.clear();
         try {
-            nsd.stopServiceDiscovery(this);
+            nsd.stopServiceDiscovery(discovery);
         } catch (RuntimeException ignored) {
         }
         release();
@@ -83,7 +88,8 @@ final class Discovery implements NsdManager.DiscoveryListener, NsdManager.Resolv
                 for (int i = 0; i < saved.length(); i++) {
                     JSONObject s = saved.optJSONObject(i);
                     if (s != null && (d.optString("id").equals(s.optString("did"))
-                            || (d.optString("host").equals(s.optString("host")) && d.optInt("port") == s.optInt("port")))) {
+                            // another TV at the address of a saved one is still a TV to add
+                            || (s.optString("did").isEmpty() && d.optString("host").equals(s.optString("host")) && d.optInt("port") == s.optInt("port")))) {
                         known = true;
                     }
                 }
@@ -95,55 +101,42 @@ final class Discovery implements NsdManager.DiscoveryListener, NsdManager.Resolv
 
     // ---- discovery ----
 
-    @Override
-    public void onServiceFound(NsdServiceInfo service) {
-        synchronized (this) {
-            if (!running) return;
-            queue.add(service);
+    private static final java.util.concurrent.ScheduledThreadPoolExecutor TIMER = new java.util.concurrent.ScheduledThreadPoolExecutor(1, new java.util.concurrent.ThreadFactory() {
+        @Override public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "ray-discovery");
+            t.setDaemon(true);
+            return t;
         }
-        next();
-    }
+    });
+
+    private static void later(Runnable r, long ms) { TIMER.schedule(r, ms, java.util.concurrent.TimeUnit.MILLISECONDS); }
 
     /** Resolves the queued services one at a time (older Android allows only one resolve at once). */
     private void next() {
         NsdServiceInfo s;
+        Listener l;
         synchronized (this) {
-            if (resolving || queue.isEmpty() || !running) return;
-            resolving = true;
+            if (resolver != null || queue.isEmpty() || !running) return;
+            l = resolver = new Listener();
             s = queue.poll();
         }
+        final Listener asked = l;
+        later(new Runnable() {
+            @Override public void run() { // a TV that left can keep a resolve waiting for good
+                synchronized (Discovery.this) {
+                    if (resolver != asked) return;
+                    resolver = null;
+                }
+                next();
+            }
+        }, 5000);
         try {
-            nsd.resolveService(s, this);
+            nsd.resolveService(s, l);
         } catch (RuntimeException e) {
             synchronized (this) {
-                resolving = false;
+                if (resolver == l) resolver = null;
             }
         }
-    }
-
-    @Override
-    public void onServiceResolved(NsdServiceInfo s) {
-        synchronized (this) {
-            resolving = false;
-        }
-        InetAddress a = s.getHost();
-        Map<String, byte[]> attrs = s.getAttributes();
-        byte[] idBytes = attrs == null ? null : attrs.get("id");
-        if (a instanceof Inet4Address && idBytes != null) {
-            String id = new String(idBytes, StandardCharsets.UTF_8);
-            byte[] t = attrs.get("type");
-            found(id, s.getServiceName(), t == null ? "tv" : new String(t, StandardCharsets.UTF_8), a.getHostAddress(), s.getPort());
-        }
-        next();
-    }
-
-    @Override
-    public void onResolveFailed(NsdServiceInfo s, int errorCode) {
-        synchronized (this) {
-            resolving = false;
-            if (errorCode == NsdManager.FAILURE_ALREADY_ACTIVE && running) queue.add(s); // try again later
-        }
-        next();
     }
 
     private void found(final String id, String name, String type, final String host, final int port) {
@@ -163,8 +156,7 @@ final class Discovery implements NsdManager.DiscoveryListener, NsdManager.Resolv
             JSONObject s = saved.optJSONObject(i);
             if (s == null || !id.equals(s.optString("did"))) continue;
             if (!s.optString("host").equals(host) || s.optInt("port") != port) {
-                final String oldHost = s.optString("host"), key = s.optString("key"), pend = id + "@" + host + ":" + port;
-                final int oldPort = s.optInt("port");
+                final String key = s.optString("key"), pend = id + "@" + host + ":" + port;
                 synchronized (PENDING) {
                     if (!PENDING.add(pend)) continue;
                 }
@@ -172,23 +164,12 @@ final class Discovery implements NsdManager.DiscoveryListener, NsdManager.Resolv
                 Thread t = new Thread(new Runnable() {
                     @Override public void run() {
                         try {
-                            // the key never goes to an address not proved yet: the TV answers with a hash only it can make
-                            byte[] random = new byte[16];
-                            new java.security.SecureRandom().nextBytes(random);
-                            StringBuilder nonce = new StringBuilder();
-                            for (byte x : random) nonce.append(String.format("%02x", x));
-                            byte[] ask = new JSONObject().put("n", nonce.toString()).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                            Object[] r = AppApi.call(host, port, "", "/api/proof", "POST", ask, ask.length);
-                            byte[] b = (byte[]) r[1];
-                            if ((Integer) r[0] != 200 || !java.security.MessageDigest.isEqual(PinGate.proof(key, nonce.toString(), host).getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                                    new JSONObject(AppApi.text(b, b.length)).optString("proof").getBytes(java.nio.charset.StandardCharsets.UTF_8))) return;
-                            String old = oldHost + ":" + oldPort;
-                            Devices.move(prefs, oldHost, oldPort, host);
-                            AppApi.noteMoved(old, host + ":" + oldPort);
-                            if (old.equals(prefs.getString(PhoneActivity.LAST_DEVICE, "")))
-                                prefs.edit().putString(PhoneActivity.LAST_DEVICE, host + ":" + oldPort).commit();
+                            if (!AppApi.proves(host, port, key)) return;
+                            String old = Devices.move(prefs, id, host, port);
+                            if (old == null) return;
+                            AppApi.noteMoved(old, host + ":" + port);
                             moved.run();
-                        } catch (java.io.IOException | JSONException e) {
+                        } catch (java.io.IOException e) {
                             // not that device (or not answering): keep the saved address
                         } finally {
                             synchronized (PENDING) {
@@ -203,27 +184,77 @@ final class Discovery implements NsdManager.DiscoveryListener, NsdManager.Resolv
         }
     }
 
-    @Override
-    public void onServiceLost(NsdServiceInfo service) {
-    }
-
-    @Override
-    public void onDiscoveryStarted(String serviceType) {
-    }
-
-    @Override
-    public void onDiscoveryStopped(String serviceType) {
-    }
-
-    @Override
-    public void onStartDiscoveryFailed(String serviceType, int errorCode) {
-        synchronized (this) {
-            running = false;
+    /** One per call: NsdManager refuses a listener still in use ("listener already in use"), also for another kind of call. */
+    private final class Listener implements NsdManager.DiscoveryListener, NsdManager.ResolveListener {
+        @Override
+        public void onServiceFound(NsdServiceInfo service) {
+            synchronized (Discovery.this) {
+                if (!running || this != discovery) return;
+                queue.add(service);
+            }
+            next();
         }
-        release();
-    }
 
-    @Override
-    public void onStopDiscoveryFailed(String serviceType, int errorCode) {
+        @Override
+        public void onServiceLost(NsdServiceInfo service) {
+            String name = Devices.cleanName(service.getServiceName());
+            if (this != discovery) return;
+            synchronized (FOUND) {
+                for (java.util.Iterator<JSONObject> i = FOUND.values().iterator(); i.hasNext(); )
+                    if (i.next().optString("name").equals(name)) i.remove();
+            }
+        }
+
+        @Override
+        public void onServiceResolved(NsdServiceInfo s) {
+            synchronized (Discovery.this) {
+                if (this != resolver) return; // from before a stop
+                resolver = null;
+            }
+            InetAddress a = s.getHost();
+            Map<String, byte[]> attrs = s.getAttributes();
+            byte[] idBytes = attrs == null ? null : attrs.get("id");
+            if (a instanceof Inet4Address && idBytes != null) {
+                String id = new String(idBytes, StandardCharsets.UTF_8);
+                byte[] t = attrs.get("type");
+                found(id, s.getServiceName(), t == null ? "tv" : new String(t, StandardCharsets.UTF_8), a.getHostAddress(), s.getPort());
+            }
+            next();
+        }
+
+        @Override
+        public void onResolveFailed(NsdServiceInfo s, int errorCode) {
+            boolean busy = errorCode == NsdManager.FAILURE_ALREADY_ACTIVE; // one from before a pause still runs
+            synchronized (Discovery.this) {
+                if (this != resolver) return;
+                resolver = null;
+                if (busy && running) queue.add(s);
+            }
+            if (!busy) next();
+            else later(new Runnable() {
+                @Override public void run() { next(); }
+            }, 500);
+        }
+
+        @Override
+        public void onStartDiscoveryFailed(String serviceType, int errorCode) {
+            synchronized (Discovery.this) {
+                if (this != discovery) return;
+                running = false;
+            }
+            release();
+        }
+
+        @Override
+        public void onDiscoveryStarted(String serviceType) {
+        }
+
+        @Override
+        public void onDiscoveryStopped(String serviceType) {
+        }
+
+        @Override
+        public void onStopDiscoveryFailed(String serviceType, int errorCode) {
+        }
     }
 }

@@ -2,7 +2,7 @@ RAY is a lightweight, open-source launcher for Android TV, with a companion app 
 
 <b>Launcher</b>
 * Continue watching on top (the "Watch Next" entries of your TV apps, if you allow it), your apps below, and All apps, a grid of everything installed. Works fully with the D-pad remote alone
-* <b>Themes</b>: Horizon, Magazine and Lacquer, each with a day and a night variant that switch automatically at sunrise and sunset. Horizon has an animated background (sun by day, moon by night) on devices that can take it, with an Automatic / On / Off setting. Make your own themes: the format is documented and open
+* <b>Themes</b>: Horizon, Magazine and Lacquer, each with a day and a night variant that switch automatically at sunrise and sunset. Horizon has an animated background (a neon sun over a wireframe valley) on devices that can take it, with an Automatic / On / Off setting. Make your own themes: the format is documented and open
 * One search: type or speak a title, then search inside every app that accepts it
 * Optional background music, off by default (a switch in Settings)
 

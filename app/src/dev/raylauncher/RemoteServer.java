@@ -146,6 +146,9 @@ final class RemoteServer extends Thread {
             assets.card(out);
         } else if (r.method.equals("GET") && r.path.matches("/skins/[a-z0-9_-]{1,32}/(remote|preview)\\.webp")) {
             assets.skinArt(out, r.path, r.query);
+        } else if (r.headers.containsKey("origin") && (r.post("/api/proof") || r.path.startsWith("/api/pair/"))) {
+            // no key here: a web page open in any browser could show codes on the TV and, with DNS rebinding, guess them
+            send(out, 403, "application/json", "{\"error\":\"origin\"}");
         } else if (r.post("/api/proof")) {
             pairing.proof(out, r, c);
         } else if (r.post("/api/pair/start")) {

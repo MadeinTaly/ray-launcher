@@ -67,6 +67,7 @@ final class SocketCommands {
         String key = keyName(request.optString("key", name));
         int code = keyCode(key);
         if (code == 0) return message("result", "ok", false);
+        if (code >= 19 && code <= 22) RayGlobalControl.arrowKey();
         if (code != 3 && code < 85 && MainActivity.remoteKey(code)) return message("result", "ok", true);
         if (code == 3) return toLauncher("launcher.home", request);
         if (!RayLauncherActivity.isHomeActive() || code >= 85) {

@@ -9,7 +9,11 @@ import java.util.Map;
 
 /** One parsed HTTP request: request line and headers first, the body only when the route asks for it. */
 final class HttpRequest {
+    /** A phone sends a request at once: without an end, 16 slow or silent clients keep everybody else out. */
+    static final long DEADLINE_MS = 10000;
+
     final InputStream in;
+    private final long end = System.nanoTime() + DEADLINE_MS * 1000000;
     String method;
     String path;
     String query;
@@ -25,11 +29,11 @@ final class HttpRequest {
 
     /** Null when the client sent no usable request line. */
     static HttpRequest parse(InputStream in) throws IOException {
-        String requestLine = readLine(in);
+        HttpRequest r = new HttpRequest(in);
+        String requestLine = r.readLine();
         if (requestLine == null) return null;
         String[] parts = requestLine.split(" ");
         if (parts.length < 2) return null;
-        HttpRequest r = new HttpRequest(in);
         r.method = parts[0];
         r.path = parts[1];
         int q = r.path.indexOf('?');
@@ -37,8 +41,9 @@ final class HttpRequest {
         if (q >= 0) r.path = r.path.substring(0, q);
 
         String line;
-        while ((line = readLine(in)) != null && !line.isEmpty()) {
-            if (r.headers.size() >= 64) throw new IOException("too many headers");
+        int lines = 0;
+        while ((line = r.readLine()) != null && !line.isEmpty()) {
+            if (++lines > 64) throw new IOException("too many headers");
             int colon = line.indexOf(':');
             if (colon < 0) continue;
             String name = line.substring(0, colon).trim().toLowerCase(Locale.ROOT);
@@ -72,7 +77,12 @@ final class HttpRequest {
             int n = in.read(body, read, length - read);
             if (n < 0) break;
             read += n;
+            checkTime();
         }
+    }
+
+    private void checkTime() throws IOException {
+        if (System.nanoTime() - end > 0) throw new IOException("too slow");
     }
 
     String text() {
@@ -80,12 +90,13 @@ final class HttpRequest {
     }
 
     /** Reads an ASCII line terminated by CRLF or LF; null at end of stream. */
-    private static String readLine(InputStream in) throws IOException {
+    private String readLine() throws IOException {
         StringBuilder sb = new StringBuilder();
         int ch;
         while ((ch = in.read()) >= 0) {
             if (ch == '\n') return sb.toString();
             if (ch != '\r') sb.append((char) ch);
+            checkTime();
             if (sb.length() > 8192) throw new IOException("line too long");
         }
         return sb.length() > 0 ? sb.toString() : null;

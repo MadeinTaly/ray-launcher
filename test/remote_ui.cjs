@@ -1,4 +1,4 @@
-// Offline UI/bridge check: RAY_PLAYWRIGHT_PATH=/path/to/playwright-core node test/remote_ui.cjs
+// Offline UI/bridge check: RAY_PLAYWRIGHT_PATH=/path/to/playwright-core node test/remote_ui.cjs (RAY_SHOTS=<dir> also saves screenshots)
 const {chromium} = require(process.env.RAY_PLAYWRIGHT_PATH || 'playwright-core');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -65,7 +65,7 @@ const html = fs.readFileSync(path.join(__dirname, '../app/assets/ray.html'), 'ut
       await page.locator('[data-open="screen"]').click();
       await page.locator('[data-scene="cinema"]').click();
       assert((await sent('scene.apply')).some(m=>m.payload.scene==='cinema'));
-      if (width===390) await page.screenshot({path:path.join(__dirname,'../docs/RAY_THEME_SETTINGS.png'),fullPage:true});
+      if (process.env.RAY_SHOTS && width===390) await page.screenshot({path:path.join(process.env.RAY_SHOTS,'RAY_THEME_SETTINGS.png'),fullPage:true});
       await page.evaluate(()=>window.RayBack());
       await page.locator('[data-open="weather"]').click();
       await page.locator('#wxEnable').click();
@@ -90,18 +90,100 @@ const html = fs.readFileSync(path.join(__dirname, '../app/assets/ray.html'), 'ut
       await snapshot({active:false});
       assert.equal(await page.locator('[data-media="MEDIA_PLAY_PAUSE"]').isDisabled(),false);
       await page.evaluate(()=>window.RayNativeMotionEnabled(false,true));
+      // turning it on shows the pointer in the middle; no control of the tab moves
+      const place=()=>page.evaluate(()=>[...document.querySelectorAll('#remote button,.motion-row,.nav')].map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height].join()}));
+      const before=await place(), centred=(await sent('remote.pointer')).filter(m=>m.payload.x===.5).length;
+      await page.locator('#motionMode').click();
+      assert.equal((await sent('remote.pointer')).filter(m=>m.payload.x===.5).length,centred+1);
+      assert((await page.locator('#motionState').textContent()).includes('Tasti volume'));
+      await page.waitForTimeout(250);
+      assert.deepEqual(await place(),before,'pointer on moves nothing');
+      await page.locator('#motionMode').click();
+      assert.equal((await sent('remote.pointer')).filter(m=>m.payload.x===.5).length,centred+1);
+      // sensitivity: the app's dialog until a newer app gives the value, then a slider here
+      assert.equal(await page.locator('#motionSettings').getAttribute('hidden'),null);
+      await page.evaluate(()=>window.RayNativeMotionEnabled(false,true,150));
+      await page.locator('[data-tab="settings"]').click();
+      await page.locator('[data-open="motion"]').click();
+      assert.equal(await page.locator('#motionSettings').isVisible(),false);
+      assert.equal(await page.locator('#sens').inputValue(),'150');
+      const asked=page.waitForRequest(/^ray-app:\/\/settings\/motion\/200$/,{timeout:3000}).then(()=>true,()=>false);
+      await page.locator('#sens').fill('200');
+      assert.equal(await page.locator('#sensValue').textContent(),'200%');
+      if (process.env.RAY_SHOTS && width===390) await page.screenshot({path:path.join(process.env.RAY_SHOTS,'RAY_POINTER_SETTINGS.png')});
+      assert.equal(await asked,true,'the app gets the new value');
+      await page.evaluate(()=>window.RayBack());
+      // the phone's volume keys: every tab, over the drawer; late answers do not pull the level back
+      await snapshot({audio:{volume:{level:5,max:10}}});await page.waitForTimeout(750);
+      await snapshot({audio:{volume:{level:5,max:10}}});
+      await page.locator('[data-tab="tv"]').click();
+      await page.locator('#appsBtn').click();
+      await page.evaluate(()=>window.RayNativeVolume(1));
+      await snapshot({audio:{volume:{level:5,max:10}}});
+      await page.evaluate(()=>window.RayNativeVolume(1));
+      assert.equal((await sent('audio.set')).at(-1).payload.volume,7);
+      assert.equal(await page.locator('#volPill').textContent(),'Volume TV 7 / 10');
+      assert.equal(await page.evaluate(()=>{const r=document.querySelector('#volPill').getBoundingClientRect();return document.querySelector('#volPill').matches(':popover-open')&&r.width>80&&r.top<60}),true);
+      await page.evaluate(()=>window.RayBack());
+      await page.locator('[data-tab="remote"]').click();
       assert((await sent('remote.pointer')).some(m=>m.payload.visible===false));
 
-      // On TV, TV home: the feed in the TV's order, tap launches; the full grid opens with "All apps"
+      // On TV, TV home: the feed in the TV's order, tap launches; the drawer has them all
       await page.locator('[data-tab="tv"]').click();
       await page.locator('#tvFeed .tile').first().click();
       assert((await sent('watch.open')).some(m=>m.payload.index===0));
       await page.locator('#tvApps .tile').first().click();
       assert((await sent('app.launch')).some(m=>m.payload.package==='test.settings'));
-      assert.equal(await page.locator('#allGrid').isVisible(),false);
-      await page.locator('#moreApps').click();
-      await page.locator('#allGrid .tile').click();
-      assert.equal((await sent('app.launch')).length,2);
+      assert.equal(await page.locator('#status').textContent(),'Apro Impostazioni…');
+      await snapshot({foregroundPackage:'test.settings'});
+      assert.equal(await page.locator('#status').isVisible(),false,'connected: the dot is enough');
+
+      // app drawer: open in every mode, by name, accent-blind filter that survives snapshots
+      const many=['Zattoo','Énergie','browser','Über Radio','Netflix','Ángel','Disney+',...Array.from({length:40},(_,i)=>'Test '+(i+1))].map((name,i)=>({name,package:'p'+i}));
+      const drawer=page.locator('#drawer'), shown=()=>page.locator('#dGrid .app:not([hidden]) b').allTextContents();
+      const playing={access:true,session:true,app:'Tube',package:'x.tube',title:'Clip',duration:60000,position:1000,playing:true,canSeek:true};
+      for (const mode of [{},{foregroundPackage:'x.tube',media:{access:true,app:'Tube',package:'x.tube'}},{foregroundPackage:'x.tube',media:playing}]) {
+        await snapshot({apps:many,...mode});
+        const button=await page.locator('#appsBtn').boundingBox();
+        assert(button.height>=48&&button.y+button.height<300,'drawer button on screen without scrolling');
+        await page.locator('#appsBtn').click();
+        assert.equal(await drawer.isVisible(),true);
+        assert.deepEqual((await shown()).slice(0,9),['Ángel','browser','Disney+','Énergie','Netflix','Test 1','Test 2','Test 3','Test 4']);
+        assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).overflowY),'hidden');
+        assert.equal(await page.evaluate(()=>window.RayBack()),true);
+        assert.equal(await drawer.isVisible(),false);
+        assert.equal(await page.evaluate(()=>document.body.dataset.tab),'tv','back closes only the drawer');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'appsBtn');
+      }
+      await page.locator('#appsBtn').click();
+      await page.evaluate(()=>{document.querySelector('#dGrid').scrollTop=200});
+      await snapshot({apps:[...many].reverse()});
+      assert.equal(await page.evaluate(()=>document.querySelector('#dGrid').scrollTop),200);
+      await page.locator('#dq').fill('ENER');
+      assert.deepEqual(await shown(),['Énergie']);
+      await snapshot({apps:[...many,{name:'Energy Two',package:'new'}]});
+      assert.equal(await page.locator('#dq').inputValue(),'ENER');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'dq');
+      assert.deepEqual(await shown(),['Énergie','Energy Two']);
+      await page.locator('#dq').fill('zzz');
+      assert.equal(await page.locator('#dGrid .empty').textContent(),'Nessuna app corrisponde a “zzz”');
+      await page.locator('#dq').fill('');
+      await page.locator('#dClose').focus();
+      await page.keyboard.press('Escape');
+      assert.equal(await drawer.isVisible(),false);
+      await page.locator('#appsBtn').click();
+      await page.locator('#dq').fill('uber');
+      await page.locator('#dGrid .app:not([hidden])').click();
+      assert.equal(await drawer.isVisible(),false);
+      assert.equal((await sent('app.launch')).at(-1).payload.package,'p3');
+      assert.equal(await page.locator('#status').textContent(),'Apro Über Radio…');
+      // a refused command stays readable and does not lock the page as if the TV were gone
+      const ack=x=>page.evaluate(m=>window.socket.onmessage({data:JSON.stringify({type:'ack',id:'x',...m})}),x);
+      await ack({ok:false,error:'accessibility'});
+      assert.equal(await page.locator('#status').isVisible(),true);
+      assert.equal(await page.locator('#offline').isVisible(),false);
+      await ack({ok:true});
+      assert.equal(await page.locator('#status').isVisible(),false);
       // an app with a session: the playing view
       await snapshot({foregroundPackage:'x.tube',media:{access:true,session:true,app:'Tube',package:'x.tube',title:'Clip',duration:60000,position:1000,playing:true,canSeek:true,searchable:true,continue:[{id:'wn:1',title:'Show',progress:.4,minutes:5}],suggestions:[{id:'pp:3',title:'Next'}]}});
       await page.locator('#tvToggle').click();
@@ -128,9 +210,9 @@ const html = fs.readFileSync(path.join(__dirname, '../app/assets/ray.html'), 'ut
       const nav = await page.locator('.nav').boundingBox();
       assert(ok.width>=100 && ok.y+ok.height<nav.y,'Primary OK target must be large and unobscured');
       assert.deepEqual(errors,[]);
-      if (width===390) await page.screenshot({path:path.join(__dirname,'../docs/RAY_COMPANION.png'),fullPage:true});
+      if (process.env.RAY_SHOTS && width===390) await page.screenshot({path:path.join(process.env.RAY_SHOTS,'RAY_COMPANION.png'),fullPage:true});
       await context.close();
     }
-    console.log('PASS: 360/390/412px, three tabs, settings drill-down, On TV states, share, large OK, volume/media, native delta/select/recenter, motion stop, global capability');
+    console.log('PASS: 360/390/412px, three tabs, settings drill-down, On TV states, app drawer, share, large OK, volume/media, native delta/select/recenter, motion stop, global capability');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exit(1)});

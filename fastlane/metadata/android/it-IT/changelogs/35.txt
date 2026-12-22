@@ -1,0 +1,6 @@
+* Nuovo cassetto app: premi Giù sulle tue app. Sezioni, nomi sotto ogni app, nascondi quelle inutili
+* Orizzonte ridisegnato: sole al neon, valle in wireframe, card a cubo
+* Puntatore più stabile: niente deriva, OK preme ciò che è sotto la freccia
+* I tasti volume del telefono regolano la TV con RAY aperto
+* Il telefono ritrova le TV in rete e ne segue l'indirizzo
+* Impostazioni TV più chiare; abbinamento più sicuro

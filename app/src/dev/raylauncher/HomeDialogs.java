@@ -15,7 +15,6 @@ import android.widget.ListView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
-import java.util.Collections;
 
 /** The dialogs of the home (search, manage apps, app menu) and their look. */
 final class HomeDialogs {
@@ -23,39 +22,38 @@ final class HomeDialogs {
 
     HomeDialogs(RayLauncherActivity activity) { this.activity = activity; }
 
-    /** Every app by name; OK on one opens its menu. */
-    void showManageApps() {
-        final ArrayList<AppEntry> list = new ArrayList<>(activity.catalog.apps);
-        final java.text.Collator order = java.text.Collator.getInstance();
-        Collections.sort(list, new java.util.Comparator<AppEntry>() {
-            @Override public int compare(AppEntry a, AppEntry b) { return order.compare(a.name, b.name); }
-        });
-        String[] names = new String[list.size()];
-        for (int i = 0; i < names.length; i++) names[i] = list.get(i).name;
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(activity.copy("Manage apps", "Gestisci le app")).setItems(names, new android.content.DialogInterface.OnClickListener() {
-            @Override public void onClick(android.content.DialogInterface d, int which) { showAppMenu(list.get(which)); }
-        }).setNegativeButton(activity.copy("Close", "Chiudi"), null).create();
-        track(dialog);
-        show(dialog);
-    }
-
     /** Long press (or Menu) on an app card: everything you can do with it, in words. */
     void showAppMenu(final AppEntry a) {
         boolean pinned = java.util.Arrays.asList(activity.prefs.getString("ray_pinned", "").split("\\n")).contains(a.packageName);
-        String[] items = {activity.copy("Open", "Apri"), pinned ? activity.copy("Remove from the start of the row", "Togli dall'inizio della riga") : activity.copy("Move to the start of the row", "Metti all'inizio della riga"),
-                activity.copy("App info", "Informazioni app"), activity.copy("Uninstall", "Disinstalla")};
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(a.name).setItems(items, new android.content.DialogInterface.OnClickListener() {
+        final boolean hidden = AppCatalog.hidden(activity).contains(a.packageName);
+        final ArrayList<String> items = new ArrayList<>(java.util.Arrays.asList(activity.copy("Open", "Apri"),
+                pinned ? activity.copy("Remove from the start of the row", "Togli dall'inizio della riga") : activity.copy("Move to the start of the row", "Metti all'inizio della riga"),
+                hidden ? activity.copy("Show again", "Mostra di nuovo") : activity.copy("Hide", "Nascondi"), activity.copy("App info", "Informazioni app")));
+        if ((a.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 || (a.flags & android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0) items.add(activity.copy("Uninstall", "Disinstalla")); // Android refuses for a system app without updates
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(a.name).setItems(items.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() {
             @Override public void onClick(android.content.DialogInterface d, int which) {
                 Uri uri = Uri.parse("package:" + a.packageName);
                 try {
                     if (which == 0) activity.launch(a.packageName);
                     else if (which == 1) togglePin(a.packageName);
-                    else activity.startActivity(new Intent(which == 2 ? Settings.ACTION_APPLICATION_DETAILS_SETTINGS : Intent.ACTION_DELETE, uri));
+                    else if (which == 2) setHidden(a, !hidden);
+                    else activity.startActivity(new Intent(which == 3 ? Settings.ACTION_APPLICATION_DETAILS_SETTINGS : Intent.ACTION_DELETE, uri));
                 } catch (RuntimeException unavailable) { RayDebug.log("app menu: " + unavailable); }
             }
         }).setNegativeButton(activity.copy("Close", "Chiudi"), null).create();
         track(dialog);
         show(dialog);
+    }
+
+    private void setHidden(AppEntry a, boolean hide) {
+        java.util.Set<String> hidden = AppCatalog.hidden(activity);
+        if (hide) hidden.add(a.packageName); else hidden.remove(a.packageName);
+        activity.prefs.edit().putStringSet("ray_hidden", hidden).apply();
+        android.widget.Toast.makeText(activity, a.name + ": " + (hide ? activity.copy("hidden. Find it in All apps, Hidden", "nascosta. La trovi in Tutte le app, Nascoste")
+                : activity.copy("visible again", "di nuovo visibile")), android.widget.Toast.LENGTH_LONG).show();
+        activity.updateRows();
+        RayHomeFeed.invalidate();
+        RaySocket.stateChanged();
     }
 
     /** Pins an app to the start of the row, or unpins it. */
@@ -120,7 +118,7 @@ final class HomeDialogs {
     private void styleDialog(AlertDialog d) {
         android.view.Window win = d.getWindow();
         if (win == null) return;
-        int accent = Color.WHITE; // the home's focus look: a white ring
+        int accent = activity.skin.ring;
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.argb(248, 20, 22, 28));
         bg.setCornerRadius(dp(20));

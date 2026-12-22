@@ -134,7 +134,6 @@ final class RayWatchHistory {
         ArrayList<Entry> result = new ArrayList<>();
         java.util.HashSet<String> seen = new java.util.HashSet<>();
         int attempts = 0;
-        // shortcut: try 12 recent artwork rows; raise when provider history often has unavailable art.
         for (Row row : rows) {
             if (result.size() == 10 || attempts == 14 || expired(deadline)) break;
             String key = contentKey(row.intentUri);

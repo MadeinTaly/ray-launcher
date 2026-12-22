@@ -44,6 +44,25 @@ public class PinGateTest {
         String pr = PinGate.proof("k", "aa", "10.0.0.2");
         check(pr.equals(PinGate.proof("k", "aa", "10.0.0.2")) && pr.length() == 64, "proof stable");
         check(!pr.equals(PinGate.proof("x", "aa", "10.0.0.2")) && !pr.equals(PinGate.proof("k", "ab", "10.0.0.2")) && !pr.equals(PinGate.proof("k", "aa", "10.0.0.3")), "proof binds key, nonce, address");
+        // the wait after an unused window counts from its end: hours later the first tap works
+        PinGate h = new PinGate();
+        h.start(t0);
+        check(h.start(t0 + 3_600_000) != null, "an hour after an unused window");
+        // the home shows its popup (startLocal) for a window a phone opened: it stays a network window
+        PinGate w = new PinGate();
+        long now = System.currentTimeMillis();
+        pin = w.start(now);
+        check(pin.equals(w.startLocal(now + 10)), "the popup shows the same code");
+        check(w.code(now + PinGate.TTL + 1) == null, "the popup does not extend it");
+        check(w.renew(now + PinGate.TTL + 200) == null, "nor renews it");
+        w = new PinGate();
+        w.start(now);
+        w.startLocal(now + 10);
+        w.close();
+        check(w.start(now + PinGate.GAP + 1) == null, "closing the popup refuses: no new popup at once");
+        w = new PinGate();
+        w.startLocal(now);
+        check(w.renew(now + PinGate.TTL + 200) != null, "a popup opened at the TV renews its code");
         System.out.println("PinGate ok");
     }
 

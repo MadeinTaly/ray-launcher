@@ -42,6 +42,10 @@ final class RayGlobalControl {
     private static volatile float x = .5f;
     private static volatile float y = .5f;
 
+    /** Pixels a hidden pointer must travel to show again: any move, or a deliberate one while the arrow keys are in use. */
+    static final int WAKE_PX = 2, WAKE_AFTER_KEY_PX = 96;
+    static volatile int wakePx = WAKE_PX;
+
     private RayGlobalControl() { }
 
     static boolean move(Context context, double nx, double ny, boolean forceWake) {
@@ -105,16 +109,30 @@ final class RayGlobalControl {
 
     static boolean tap(Context context) {
         initialize(context);
-        int width = context.getResources().getDisplayMetrics().widthPixels;
-        int height = context.getResources().getDisplayMetrics().heightPixels;
-        int px, py;
+        android.util.DisplayMetrics screen = new android.util.DisplayMetrics(); // the whole screen, as the arrow's window, bars included
+        ((android.view.WindowManager) context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(screen);
+        int width = screen.widthPixels, height = screen.heightPixels, px, py;
         synchronized (LOCK) {
             px = Math.max(0, Math.min(width - 1, Math.round(x * width)));
             py = Math.max(0, Math.min(height - 1, Math.round(y * height)));
         }
         DimAccessibilityService a11y = DimAccessibilityService.instance;
         if (a11y != null && a11y.tap(px, py)) return true;
+        if (RayAdb.tap(context, px, py)) return true;
         return runRootCommand("tap " + px + " " + py);
+    }
+
+    /** An arrow key takes the focus over: the hand that presses it must not bring the pointer, and its focus, back. */
+    static void arrowKey() {
+        wakePx = WAKE_AFTER_KEY_PX;
+        hidePointer();
+    }
+
+    /** UI thread: the arrow is on screen, over the apps or inside the home. */
+    static boolean pointerShown() {
+        PointerOverlay p = pointer;
+        RayLauncherActivity a = RayLauncherActivity.active;
+        return p != null && p.shown || a != null && a.pointer != null && a.pointer.getVisibility() == android.view.View.VISIBLE;
     }
 
     static void hidePointer() {
@@ -123,6 +141,8 @@ final class RayGlobalControl {
                 synchronized (LOCK) {
                     if (pointer != null) pointer.hide();
                 }
+                RayLauncherActivity a = RayLauncherActivity.active;
+                if (a != null && a.pointer != null) a.pointer.hide();
             }
         };
         if (Looper.myLooper() == Looper.getMainLooper()) hide.run(); else MAIN.post(hide);
@@ -260,7 +280,6 @@ final class RayGlobalControl {
                 -1, -1, accessibility ? 2032 : Build.VERSION.SDK_INT >= 26 ? 2038 : 2003,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
@@ -459,8 +478,10 @@ final class RayGlobalControl {
             int width = getWidth() > 0 ? getWidth() : getResources().getDisplayMetrics().widthPixels;
             int height = getHeight() > 0 ? getHeight() : getResources().getDisplayMetrics().heightPixels;
             float dx = (x - anchorX) * width, dy = (y - anchorY) * height;
-            if (!positioned || forceWake || dx * dx + dy * dy > 4) {
+            int wake = getVisibility() == VISIBLE ? WAKE_PX : wakePx;
+            if (!positioned || forceWake || dx * dx + dy * dy > wake * wake) {
                 positioned = true;
+                wakePx = WAKE_PX;
                 anchorX = x;
                 anchorY = y;
                 setVisibility(VISIBLE);
@@ -473,6 +494,8 @@ final class RayGlobalControl {
         void hide() {
             MAIN.removeCallbacks(idle);
             setVisibility(INVISIBLE);
+            anchorX = x();
+            anchorY = y();
         }
         @Override protected void onDetachedFromWindow() {
             MAIN.removeCallbacks(idle);

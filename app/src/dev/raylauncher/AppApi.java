@@ -72,6 +72,14 @@ final class AppApi {
             if (code == 200) {
                 String k = a.optString("k");
                 if (k.matches("[0-9a-f]{1,128}")) {
+                    try { // the row tapped may be another TV that had this address before: its own name and id count
+                        r = call(host, port, k, "/api/info", "GET", new byte[0], 0);
+                        a = new JSONObject(text((byte[]) r[1], ((byte[]) r[1]).length));
+                        if (!a.optString("name").isEmpty()) name = Devices.cleanName(a.optString("name"));
+                        if (!a.optString("id").isEmpty()) did = a.optString("id");
+                    } catch (IOException | JSONException e) {
+                        did = ""; // paired all the same: PhoneActivity asks for them when it opens the TV
+                    }
                     Devices.upsert(p, name, host, port, k);
                     if (did.matches("[0-9a-f]{1,32}")) Devices.setField(p, host, port, "did", did);
                     return "{\"ok\":true,\"id\":" + JSONObject.quote(host + ":" + port) + "}";
@@ -109,6 +117,10 @@ final class AppApi {
         int port = d.optInt("port");
         Object[] r;
         try {
+            if (!mayGetKey(p, d)) {
+                RemoteServer.send(out, 403, "application/json", "{\"error\":\"pairing key\"}");
+                return;
+            }
             r = call(host, port, d.optString("key"), rest, method, body, length);
         } catch (IOException e) { // a TV at a new address is followed by Discovery (mDNS)
             RemoteServer.send(out, 502, "application/json", "{\"error\":\"unreachable\"}");
@@ -117,11 +129,45 @@ final class AppApi {
         RemoteServer.send(out, (Integer) r[0], "application/json", (byte[]) r[1]);
     }
 
+    /**
+     * False when a TV that could prove it holds its key (/api/proof) no longer does: another device has its address
+     * (other Wi-Fi, DHCP) or its key was changed. A TV that never proved it (older version, port forwarding) is trusted.
+     */
+    static boolean mayGetKey(SharedPreferences p, JSONObject d) throws IOException {
+        String host = d.optString("host");
+        int port = d.optInt("port");
+        if (proves(host, port, d.optString("key"))) {
+            if (d.optString("proof").isEmpty()) Devices.setField(p, host, port, "proof", "1");
+            return true;
+        }
+        return d.optString("proof").isEmpty();
+    }
+
+    /** Asks that address for a hash only the holder of the key can make; the key itself is not sent. */
+    static boolean proves(String host, int port, String key) throws IOException {
+        byte[] random = new byte[16];
+        new java.security.SecureRandom().nextBytes(random);
+        StringBuilder nonce = new StringBuilder();
+        for (byte x : random) nonce.append(String.format("%02x", x));
+        byte[] ask = ("{\"n\":\"" + nonce + "\"}").getBytes(StandardCharsets.UTF_8);
+        Object[] r = call(host, port, "", "/api/proof", "POST", ask, ask.length);
+        if ((Integer) r[0] != 200) return false;
+        String address = java.net.InetAddress.getByName(host).getHostAddress(); // the TV hashes its address, not its name
+        try {
+            String proof = new JSONObject(text((byte[]) r[1], ((byte[]) r[1]).length)).optString("proof");
+            return java.security.MessageDigest.isEqual(PinGate.proof(key, nonce.toString(), address).getBytes(StandardCharsets.UTF_8),
+                    proof.getBytes(StandardCharsets.UTF_8));
+        } catch (JSONException e) {
+            return false;
+        }
+    }
+
     /** One request to a TV: {status code, body}. */
     static Object[] call(String host, int port, String key, String rest, String method, byte[] body, int length)
             throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL("http://" + host + ":" + port + rest)
                 .openConnection();
+        c.setInstanceFollowRedirects(false); // X-Key would follow to any address
         c.setConnectTimeout(2500);
         c.setReadTimeout(4000);
         c.setRequestMethod(method);

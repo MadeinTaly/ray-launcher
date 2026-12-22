@@ -15,9 +15,9 @@ RepoType: git
 Repo: https://github.com/MadeinTaly/ray-launcher.git
 
 Builds:
-  - versionName: 0.5.0-beta.1
-    versionCode: 34
-    commit: v0.5.0-beta.1
+  - versionName: 0.6.0-beta.1
+    versionCode: 35
+    commit: v0.6.0-beta.1
     sudo:
       - apt-get update
       - apt-get install -y openjdk-17-jdk-headless
@@ -29,5 +29,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 0.5.0-beta.1
-CurrentVersionCode: 34
+CurrentVersion: 0.6.0-beta.1
+CurrentVersionCode: 35

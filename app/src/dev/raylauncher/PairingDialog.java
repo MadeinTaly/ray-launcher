@@ -25,7 +25,8 @@ final class PairingDialog {
     private final Runnable pairRenew = new Runnable() {
         @Override public void run() {
             if (pairDialog == null) return;
-            String code = DimService.PAIR.startLocal(System.currentTimeMillis());
+            String code = DimService.PAIR.renew(System.currentTimeMillis());
+            if (code == null) { pairDialog.dismiss(); return; } // a phone opened it: not renewed
             if (pairCodeView != null) pairCodeView.setText(code);
             activity.main.postDelayed(this, PinGate.TTL + 200);
         }
@@ -80,8 +81,8 @@ final class PairingDialog {
         float unit = activity.unit;
         LinearLayout content = new LinearLayout(activity);
         content.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = Math.round(24 * unit);
-        content.setPadding(pad, pad, pad, pad / 2);
+        int pad = Math.round(24 * activity.getResources().getDisplayMetrics().density); // in line with the title
+        content.setPadding(pad, pad / 2, pad, 0);
         if (url != null) {
             ImageView qr = new ImageView(activity);
             qr.setBackgroundColor(Color.WHITE);
@@ -95,11 +96,12 @@ final class PairingDialog {
         side.setPadding(url == null ? 0 : Math.round(32 * unit), 0, 0, 0);
         TextView message = activity.stockText(url == null ? activity.copy("Connect the TV to Wi-Fi to pair a phone", "Connetti la TV al Wi-Fi per collegare un telefono")
                 : hint != null ? hint : activity.copy("Scan with the phone, or open RAY on the phone, choose this TV and type the code",
-                "Inquadra col telefono, oppure apri RAY sul telefono, scegli questa TV e scrivi il codice"), 19, Fonts.regular(activity), activity.TEXT);
-        message.setMaxWidth(Math.round(360 * unit));
+                "Inquadra col telefono, oppure apri RAY sul telefono, scegli questa TV e scrivi il codice"), 22, Fonts.regular(activity), activity.TEXT);
+        message.setMaxWidth(Math.round(400 * unit));
         side.addView(message);
         pairCodeView = activity.stockText(url == null || code == null ? "" : code, 72, Fonts.display(activity, 500), activity.TEXT);
         pairCodeView.setLetterSpacing(.12f);
+        pairCodeView.setPadding(0, Math.round(16 * unit), 0, 0);
         side.addView(pairCodeView);
         content.addView(side);
         return content;

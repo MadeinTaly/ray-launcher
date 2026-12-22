@@ -5,6 +5,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.Window;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -114,6 +117,9 @@ final class RayCommands {
         if (activity == null) return false;
         int code = keyCode(command.optString("key", ""));
         if (code == 0) return false;
+        // OK with the pointer on screen is a click: the focus follows the pointer with a delay, or is somewhere else
+        boolean click = code == KeyEvent.KEYCODE_DPAD_CENTER && RayGlobalControl.pointerShown();
+        if (click) activity.focusAt(RayGlobalControl.x(), RayGlobalControl.y());
         if (code == KeyEvent.KEYCODE_HOME) {
             activity.requestHome();
         } else if (code == KeyEvent.KEYCODE_MENU) {
@@ -122,14 +128,36 @@ final class RayCommands {
         } else if (activity.showingDialog != null && activity.showingDialog.isShowing()) {
             AlertDialog dialog = activity.showingDialog;
             if (code == KeyEvent.KEYCODE_BACK) dialog.cancel();
-            else {
-                dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-                dialog.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
-            }
+            else if (click) tap(dialog.getWindow().getDecorView()); // outside it: a click on nothing
+            else press(dialog, dialog.getWindow(), code);
         }
-        else {
-            activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-            activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+        else press(activity, activity.getWindow(), code);
+        return true;
+    }
+
+    /** The system moves the focus only for keys from its own input queue: for these the arrows have to do it here. */
+    private static void press(Window.Callback target, Window window, int code) {
+        boolean used = target.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        target.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+        int dir = code == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : code == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN
+                : code == KeyEvent.KEYCODE_DPAD_LEFT ? View.FOCUS_LEFT : code == KeyEvent.KEYCODE_DPAD_RIGHT ? View.FOCUS_RIGHT : 0;
+        if (used || dir == 0) return;
+        View from = window.getCurrentFocus(), to = from == null ? window.getDecorView() : from.focusSearch(dir);
+        if (to != null) to.requestFocus(dir);
+    }
+
+    /** A touch where the pointer is: the rows of a dialog's list cannot be focused one by one. False outside the window. */
+    static boolean tap(View window) {
+        android.util.DisplayMetrics screen = window.getResources().getDisplayMetrics();
+        int[] at = new int[2];
+        window.getLocationOnScreen(at);
+        float x = RayGlobalControl.x() * screen.widthPixels - at[0], y = RayGlobalControl.y() * screen.heightPixels - at[1];
+        if (x < 0 || y < 0 || x >= window.getWidth() || y >= window.getHeight()) return false;
+        long now = android.os.SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent touch = MotionEvent.obtain(now, now, action, x, y, 0);
+            window.dispatchTouchEvent(touch);
+            touch.recycle();
         }
         return true;
     }
@@ -148,14 +176,14 @@ final class RayCommands {
     private static boolean remotePointer(Context context, JSONObject command, String type, RayLauncherActivity activity) {
         if (command.has("visible") && !command.optBoolean("visible")) {
             RayGlobalControl.hidePointer();
-            if (activity != null) activity.pointer.hide();
             return true;
         }
         double x = command.optDouble("x", -1), y = command.optDouble("y", -1);
+        if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return false;
         boolean forceWake = "remote.pointer".equals(type);
         boolean overlay = RayGlobalControl.move(context, x, y, forceWake);
         if (activity != null) {
-            if (!command.optBoolean("nofocus") && !activity.focusAt(x, y)) return false;
+            if (!command.optBoolean("nofocus")) activity.focusAt(x, y); // nothing to focus there: the pointer moves all the same
             if (overlay) activity.pointer.hide();
             else activity.pointer.setPosition((float) x, (float) y, forceWake);
         } else if (!overlay) return false;

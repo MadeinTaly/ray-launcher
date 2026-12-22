@@ -35,6 +35,7 @@ final class InfoFetch implements Runnable {
         }
         try {
             HttpURLConnection c = (HttpURLConnection) new URL("http://" + host + ":" + port + "/api/info").openConnection();
+            c.setInstanceFollowRedirects(false); // X-Key would follow
             c.setConnectTimeout(3000);
             c.setReadTimeout(3000);
             c.setRequestProperty("X-Key", key);

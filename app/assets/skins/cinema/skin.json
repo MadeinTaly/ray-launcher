@@ -9,105 +9,82 @@
     "es": "Horizonte"
   },
   "author": "RAY",
-  "accent": "#FF9650",
+  "accent": "#00CDFE",
   "wallpaperDefault": {
     "gradient": [
-      "#040810",
-      "#07101C",
-      "#0D1726",
-      "#080E18"
+      "#04040C",
+      "#1C1224",
+      "#2F1C34",
+      "#2F1C34"
     ],
     "stops": [
       0,
-      0.5,
-      0.8,
+      0.4,
+      0.56,
       1
     ],
     "angle": 180,
-    "glows": [
-      {
-        "c": "#EDB980",
-        "a": 0.1,
-        "x": 0.72,
-        "y": 0.86,
-        "r": 0.55
-      },
-      {
-        "c": "#2C4A6E",
-        "a": 0.3,
-        "x": 0.2,
-        "y": 0.1,
-        "r": 0.8
-      }
-    ],
-    "horizon": {
-      "y": 0.86,
-      "land": "#010309",
-      "lines": "#14A5AFC0",
-      "lights": "#EDB980",
-      "count": 46
-    },
-    "grain": 0.05,
     "image": "wallpaper-night.webp"
   },
   "wallpaperFx": {
     "blurBelowY": 0.5,
     "blurFeather": 0.1,
-    "scrimRgb": "040810",
+    "scrimRgb": "04040C",
+    "scrimV": [
+      [
+        0,
+        0.2
+      ],
+      [
+        0.3,
+        0
+      ],
+      [
+        0.6,
+        0
+      ],
+      [
+        1,
+        0.35
+      ]
+    ],
     "scrimH": [
       [
         0,
-        0.55
+        0.35
       ],
       [
         0.45,
-        0.2
+        0.12
       ],
       [
         0.7,
         0
       ]
-    ],
-    "scrimV": [
-      [
-        0,
-        0.3
-      ],
-      [
-        0.22,
-        0
-      ],
-      [
-        0.5,
-        0
-      ],
-      [
-        1,
-        0.55
-      ]
     ]
   },
   "style": {
-    "cardRadius": 14,
+    "cardRadius": 0,
     "panel": "glass",
-    "text": "#F7F2EE",
-    "muted": "#C9BDC6",
+    "text": "#E8E8F0",
+    "muted": "#A9A9BC",
     "dim": 0.82,
-    "focusScale": 1.12,
+    "focusScale": 1.06,
     "ringDp": 2,
     "ring": "#00CDFE",
     "shadow": "#B3000000",
-    "panelFill": "#59100A1E",
+    "panelFill": "#59101832",
     "panelStrong": "#40FFFFFF",
     "ok": "#7FC7A0",
-    "btnBg": "#EDB980",
+    "btnBg": "#00CDFE",
     "btnFg": "#FFFFFF",
     "btn2Bg": "#1FEDE9E1",
     "btn2Fg": "#EDE9E1",
     "layout": "cinema",
     "scene": "synth",
     "cubeA": "#00CDFE",
-    "cubeB": "#FF70CE"
+    "cubeB": "#FF70CE",
+    "surface": "#0A0E1C"
   },
   "variants": {
     "night": {},
@@ -117,6 +94,22 @@
         "cubeA": "#FFB054",
         "cubeB": "#EC3E3A",
         "ring": "#FFB054"
+      },
+      "wallpaperDefault": {
+        "gradient": [
+          "#140A20",
+          "#301428",
+          "#4A1C30",
+          "#4A1C30"
+        ],
+        "stops": [
+          0,
+          0.4,
+          0.56,
+          1
+        ],
+        "angle": 180,
+        "image": "wallpaper-day.webp"
       }
     }
   }

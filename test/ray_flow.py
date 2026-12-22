@@ -84,8 +84,13 @@ s = state(); h = s["home"]
 check(h["focus"] == "ph:apps", "right ends on All apps", s)
 key("DPAD_RIGHT")
 check(state()["home"]["focus"] == "ph:apps", "no wrap past the end", state())
-key("DPAD_DOWN")
-check(state()["home"]["focus"] == "ph:apps", "down stays in the row", state())
+key("DPAD_LEFT")
+came_from = state()["home"]["focus"]
+key("DPAD_DOWN", 1)
+check(state()["home"]["category"] == "apps", "down from the apps opens the drawer", state())
+key("BACK", 1)
+check(state()["home"]["focus"] == came_from, "back returns to the card it was opened from", state())
+key("DPAD_RIGHT")
 
 key("DPAD_CENTER", 1)
 s = state(); h = s["home"]

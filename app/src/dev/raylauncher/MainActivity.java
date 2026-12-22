@@ -25,8 +25,8 @@ import java.util.Locale;
 
 /**
  * The TV settings screen, made for a D-pad at 3 metres: sections on the left, the rows of the focused section on the
- * right. UP/DOWN move, RIGHT enters the rows, LEFT/BACK goes back, OK acts. Colours, head font and corner radius
- * come from the active skin. No real view focus is used: this class tracks the selection, SettingsView draws it.
+ * right. UP/DOWN move, RIGHT enters the rows, BACK goes back, OK acts. LEFT/RIGHT change a choice or a slider; on any
+ * other row, and on a slider at its minimum, LEFT goes back too. Colours, head font and corner radius come from the skin. No real view focus is used: this class tracks the selection, SettingsView draws it.
  */
 public class MainActivity extends Activity implements Runnable {
     /** UI language: see I18n. */
@@ -41,11 +41,19 @@ public class MainActivity extends Activity implements Runnable {
     private static final String READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS";
     private static volatile MainActivity shown;
 
-    /** kind: a action, t toggle, c choice, s slider, i read only. frac is the slider position, 0..1. */
+    /** kind: a action done here, o opens another screen, t toggle, c choice, s slider, i read only. */
     static final class Row {
         final char kind;
         final String id, label, value, sub;
+        /** Slider position, 0..1, and the colour of its filled part (0 = the skin's). */
         float frac = -1;
+        int tint;
+        /** Toggles: drawn as a switch; null shows the value in words. */
+        Boolean on;
+        /** Starts a new group: some air above. */
+        boolean gap;
+        /** The theme row: a chip for each skin. */
+        List<RaySkin> chips;
 
         Row(char kind, String id, String label, String value, String sub) {
             this.kind = kind;
@@ -69,7 +77,9 @@ public class MainActivity extends Activity implements Runnable {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable refreshIfShown = new Runnable() {
         @Override public void run() {
-            if (shown == MainActivity.this) refresh();
+            if (shown != MainActivity.this) return;
+            readFilter(); // the schedule or the phone may have changed it
+            refresh();
         }
     };
     private final ArrayList<Section> sections = new ArrayList<>();
@@ -79,7 +89,8 @@ public class MainActivity extends Activity implements Runnable {
     private float unit;
     private int sec, row, tickSignature;
     private boolean inRows, resetScroll, confirmForget, confirmNight, updates;
-    private boolean filterOn, remoteOn;
+    private boolean filterOn, remoteOn, adbBusy;
+    private AlertDialog dialog;
     private int red, bright, temp;
     private volatile String[] dbgRows = new String[0];
     private volatile String dbgSection = "";
@@ -111,10 +122,7 @@ public class MainActivity extends Activity implements Runnable {
         super.onResume();
         if (prefs == null) return;
         shown = this;
-        filterOn = !prefs.getBoolean("off", false);
-        red = prefs.getInt("red", 0);
-        bright = prefs.getInt("bright", 100);
-        temp = prefs.getInt("temp", DimService.DEFAULT_TEMP);
+        readFilter();
         remoteOn = prefs.getBoolean("remote", true);
         // the phone remote is on by default on TVs: make sure its server runs
         if (remoteOn) Compat.startForegroundService(this, new Intent(this, DimService.class).putExtra("remote", true));
@@ -126,6 +134,13 @@ public class MainActivity extends Activity implements Runnable {
                 main.post(refreshIfShown);
             }
         }, "ray-adb-probe").start();
+    }
+
+    private void readFilter() {
+        filterOn = !prefs.getBoolean("off", false);
+        red = prefs.getInt("red", 0);
+        bright = prefs.getInt("bright", 100);
+        temp = prefs.getInt("temp", DimService.DEFAULT_TEMP);
     }
 
     @Override
@@ -152,11 +167,59 @@ public class MainActivity extends Activity implements Runnable {
         if (a == null) return false;
         a.main.post(new Runnable() {
             @Override public void run() {
+                boolean click = code == KeyEvent.KEYCODE_DPAD_CENTER && RayGlobalControl.pointerShown();
+                if (a.dialog != null && a.dialog.isShowing()) {
+                    if (click) RayCommands.tap(a.dialog.getWindow().getDecorView()); else dialogKey(a.dialog, code);
+                    return;
+                }
+                if (click && !focusUnderPointer()) return; // a click on nothing
                 a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
                 a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
             }
         });
         return true;
+    }
+
+    private int aimX = -1, aimY = -1;
+    private boolean aimHit;
+
+    /** The row or section under the phone's pointer becomes the selected one. False when there is none. */
+    static boolean focusUnderPointer() {
+        MainActivity a = shown;
+        if (a == null || a.dialog != null && a.dialog.isShowing()) return false;
+        android.util.DisplayMetrics screen = a.getResources().getDisplayMetrics();
+        int x = Math.round(RayGlobalControl.x() * screen.widthPixels), y = Math.round(RayGlobalControl.y() * screen.heightPixels);
+        if (x == a.aimX && y == a.aimY) return a.aimHit; // selecting can scroll the list under a still arrow: OK presses what was lit
+        a.aimX = x;
+        a.aimY = y;
+        int hitRow = a.view.rowAt(x, y), hitSection = a.view.sectionAt(x, y);
+        if (hitRow >= 0) {
+            if (a.inRows && a.row == hitRow) return a.aimHit = true;
+            a.inRows = true;
+            a.row = hitRow;
+            a.paint();
+        } else if (hitSection >= 0 && (a.inRows || a.sec != hitSection)) {
+            a.inRows = false;
+            a.moveVertical(hitSection - a.sec, null);
+        }
+        return a.aimHit = hitRow >= 0 || hitSection >= 0;
+    }
+
+    /** Keys sent straight to a dialog skip the system's focus search: done here for the arrows. */
+    private static void dialogKey(AlertDialog d, int code) {
+        if (code == KeyEvent.KEYCODE_BACK) { d.cancel(); return; }
+        boolean used = d.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        d.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+        int dir = code == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : code == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN
+                : code == KeyEvent.KEYCODE_DPAD_LEFT ? View.FOCUS_LEFT : code == KeyEvent.KEYCODE_DPAD_RIGHT ? View.FOCUS_RIGHT : 0;
+        View from = d.getCurrentFocus(), to = used || dir == 0 || from == null ? null : from.focusSearch(dir);
+        if (to != null) to.requestFocus(dir);
+    }
+
+    void show(AlertDialog d) {
+        dialog = d;
+        d.show();
+        view.styleDialog(d);
     }
 
     static JSONObject debugSettings() throws JSONException {
@@ -185,7 +248,14 @@ public class MainActivity extends Activity implements Runnable {
     }
 
     private Row toggle(Section s, String id, String label, boolean on, String sub) {
-        return add(s, 't', id, label, onOff(on), sub);
+        Row r = add(s, 't', id, label, onOff(on), sub);
+        r.on = on;
+        return r;
+    }
+
+    /** The row just added starts a new group. */
+    private static void gap(Section s) {
+        s.rows.get(s.rows.size() - 1).gap = true;
     }
 
     private Row slider(Section s, String id, String label, int v, int min, int max, String unitText) {
@@ -206,21 +276,29 @@ public class MainActivity extends Activity implements Runnable {
         RaySkin base = baseSkin();
 
         Section look = new Section("look", t("Look", "Aspetto"));
-        add(look, 'c', "skin", t("Theme", "Tema"), base.title(italian), null);
+        Row theme = add(look, 'c', "skin", t("Theme", "Tema"), base.title(italian), null);
+        List<RaySkin> skins = RaySkin.list(this);
+        if (skins.size() <= 6) { // more would not fit next to the name
+            theme.chips = new ArrayList<>();
+            for (RaySkin s : skins) theme.chips.add(s.forMode(RayDayNight.isDay(this)));
+        }
         String dn = RayDayNight.mode(this);
         add(look, 'c', "daynight", t("Day and night", "Giorno e notte"),
                 "auto".equals(dn) ? t("Automatic", "Automatico") : "day".equals(dn) ? t("Day", "Giorno") : t("Night", "Notte"), null);
         if (skin.scene != null) {
             String anim = prefs.getString(RayGraphics.PREF, "auto");
-            add(look, 'c', "anim", t("Animated background", "Sfondo animato"), "on".equals(anim) ? t("On", "Acceso") : "off".equals(anim) ? t("Off", "Spento")
-                    : RayGraphics.animated(this) ? t("Automatic: on", "Automatico: acceso") : t("Automatic: off, for this device", "Automatico: spento per questo dispositivo"), null);
+            boolean auto = !"on".equals(anim) && !"off".equals(anim), moving = RayGraphics.animated(this);
+            add(look, 'c', "anim", t("Animated background", "Sfondo animato"), !auto ? moving ? t("On", "Acceso") : t("Off", "Spento")
+                    : moving ? t("Automatic: on", "Automatico: acceso") : t("Automatic: off", "Automatico: spento"),
+                    auto && !moving ? t("Off because it would slow this device down", "Spento perché rallenterebbe questo dispositivo") : null);
         }
         if ("cinema".equals(skin.layout)) {
-            add(look, 'a', "wp", t("Wallpaper from phone", "Sfondo dal telefono"),
+            add(look, 'o', "wp", t("Wallpaper from phone", "Sfondo dal telefono"),
                     RayWallpaper.failed ? t("not available", "non disponibile")
                             : RayWallpaper.file(this).exists() ? t("custom", "personalizzato") : t("default", "predefinito"),
                     t("On the phone: Settings > TV wallpaper > choose a picture", "Dal telefono: Impostazioni > Sfondo TV > scegli un’immagine"));
-            add(look, 'a', "wpreset", t("Restore default wallpaper", "Ripristina sfondo predefinito"), null, null);
+            if (RayWallpaper.file(this).exists())
+                add(look, 'a', "wpreset", t("Restore default wallpaper", "Ripristina sfondo predefinito"), null, null);
         }
         String rs = prefs.getString("ray_remote_skin", "match");
         RaySkin remoteSkin = "match".equals(rs) ? null : RaySkin.get(this, rs);
@@ -231,18 +309,20 @@ public class MainActivity extends Activity implements Runnable {
 
     private Section screenSection() {
         Section screen = new Section("screen", t("Screen", "Schermo"));
-        toggle(screen, "filter", t("Screen filter", "Filtro schermo"), filterOn, null);
+        boolean dark = DimAccessibilityService.instance != null;
+        toggle(screen, "filter", t("Screen filter", "Filtro schermo"), filterOn, dark || Settings.canDrawOverlays(this) ? null
+                : t("Android does not let RAY draw it yet: open “Cover the whole screen” below", "Android non permette ancora a RAY di mostrarlo: apri “Copri tutto lo schermo” qui sotto"));
         slider(screen, "red", t("Warm filter", "Filtro caldo"), red, 0, 100, "%");
         slider(screen, "bright", t("Brightness", "Luminosità"), bright, 5, 100, "%");
-        slider(screen, "temp", t("Colour", "Colore"), temp, 1000, 4000, " K");
+        slider(screen, "temp", t("Filter colour", "Colore del filtro"), temp, 1000, 4000, " K").tint = DimOverlay.colorFromTemperature(temp);
         addNightRows(screen);
-        boolean dark = DimAccessibilityService.instance != null;
-        add(screen, 'a', "a11y", t("Cover the whole screen", "Copri tutto lo schermo"), onOff(dark), dark ? null
+        add(screen, 'o', "a11y", t("Cover the whole screen", "Copri tutto lo schermo"), onOff(dark), dark ? null
                 : t("To cover the screensaver and the system bars too (and for full darkness), enable RAY in Accessibility",
                 "Per coprire anche lo screensaver e le barre di sistema (e per il buio totale), attiva RAY in Accessibilità"));
+        gap(screen);
 
         boolean module = getPackageManager().getLaunchIntentForPackage(LinkProvider.PEER) != null;
-        add(screen, 'a', "midnightbeam", "MidnightBeam", !module ? t("Add", "Aggiungi") : LinkProvider.peerDraws ? t("Connected", "Collegato") : t("Open", "Apri"),
+        add(screen, 'o', "midnightbeam", "MidnightBeam", !module ? t("Add", "Aggiungi") : LinkProvider.peerDraws ? t("Connected", "Collegato") : t("Open", "Apri"),
                 module ? t("Advanced filter: weekly schedule and more. Settings are shared with RAY", "Filtro avanzato: programmazione settimanale e altro. Le impostazioni sono condivise con RAY")
                         : t("Optional app for an advanced filter: weekly schedule and more", "App facoltativa per un filtro avanzato: programmazione settimanale e altro"));
         return screen;
@@ -250,8 +330,12 @@ public class MainActivity extends Activity implements Runnable {
 
     private void addNightRows(Section screen) {
         int night = nightKind();
-        add(screen, 't', "night", t("Night filter", "Filtro di notte"), confirmNight ? t("press OK again", "premi di nuovo OK") : onOff(night == 1 && prefs.getBoolean("schedule_on", false)),
-                night == 2 ? t("Set from the phone", "Impostato dal telefono") : null);
+        boolean on = night == 1 && prefs.getBoolean("schedule_on", false);
+        add(screen, 't', "night", t("Night filter", "Filtro di notte"), confirmNight ? t("press OK again", "premi di nuovo OK") : onOff(on),
+                confirmNight ? t("This replaces the schedule made on the phone", "Sostituisce la programmazione fatta dal telefono")
+                        : night == 2 ? t("Set from the phone", "Impostato dal telefono")
+                        : t("Turns the filter on by itself between these hours", "Accende il filtro da solo tra questi orari")).on = confirmNight ? null : on;
+        gap(screen);
         add(screen, 'c', "nfrom", t("From", "Dalle"), hhmm(prefs.getInt("night_from", 22 * 60)), null);
         add(screen, 'c', "nto", t("To", "Alle"), hhmm(prefs.getInt("night_to", 7 * 60)), null);
     }
@@ -259,60 +343,66 @@ public class MainActivity extends Activity implements Runnable {
     private Section soundSection() {
         Section sound = new Section("sound", t("Sound", "Audio"));
         toggle(sound, "music", t("Background music", "Musica di sottofondo"), RayAmbient.enabled(this), null);
-        add(sound, 'a', "sound", t("Android sound settings", "Impostazioni audio di Android"), null, null);
+        add(sound, 'o', "sound", t("Android sound settings", "Impostazioni audio di Android"), null, null);
         return sound;
     }
 
     private Section phoneSection() {
         Section phone = new Section("phone", t("Phone", "Telefono"));
         toggle(phone, "remote", t("Phone remote", "Telecomando dal telefono"), remoteOn, null);
-        add(phone, 'a', "pair", t("Pair", "Abbina"), null, null);
+        add(phone, 'o', "pair", t("Pair a phone", "Collega un telefono"), null, null);
         add(phone, 'i', "phones", t("Connected phones", "Telefoni collegati"), String.valueOf(RaySocket.clientCount()), null);
-        add(phone, 'a', "forget", t("Forget", "Dimentica"),
-                confirmForget ? t("press OK again", "premi di nuovo OK") : null, null);
+        add(phone, 'a', "forget", t("Forget all phones", "Dimentica tutti i telefoni"),
+                confirmForget ? t("press OK again", "premi di nuovo OK") : null, t("They will have to pair again", "Dovranno collegarsi di nuovo"));
         return phone;
     }
 
     private Section homeSection() {
         Section home = new Section("home", t("Home", "Home"));
-        add(home, 'a', "adb", t("Full access", "Accesso completo"), RayAdb.enabled(this) && RayAdb.broken ? t("Unavailable, try again", "Non disponibile, riprova") : onOff(RayAdb.enabled(this)), t(
-                "One press, if this device allows it: continue watching from every app, what is playing, the phone working over apps. It also downloads the posters those apps publish.",
-                "Una pressione, se il dispositivo lo consente: continua a guardare di tutte le app, cosa è in riproduzione, il telefono che comanda sopra le app. Scarica anche le locandine pubblicate da quelle app."));
+        boolean adb = RayAdb.enabled(this), adbWords = adbBusy || adb && RayAdb.broken;
+        add(home, 't', "adb", t("Full access", "Accesso completo"), adbBusy ? t("One moment…", "Un momento…")
+                : adbWords ? t("Unavailable, try again", "Non disponibile, riprova") : onOff(adb), t(
+                "Shows what you were watching in every app and lets the phone work over them. Also downloads the posters those apps publish. Not every device allows it.",
+                "Mostra cosa stavi guardando in ogni app e fa funzionare il telefono anche sopra le app. Scarica anche le locandine che pubblicano. Non tutti i dispositivi lo consentono.")).on = adbWords ? null : adb;
         if (checkSelfPermission(READ_TV_LISTINGS) != PackageManager.PERMISSION_GRANTED)
-            add(home, 'a', "watch", t("Watch Next access", "Accesso a Guarda dopo"), t("not allowed", "non consentito"), null);
+            add(home, 'o', "watch", t("Watch Next access", "Accesso a Guarda dopo"), t("not allowed", "non consentito"),
+                    t("Lets the home show what you were watching", "Permette alla home di mostrare cosa stavi guardando"));
         boolean consent = RayWeather.consent(this);
         toggle(home, "weather", t("Weather", "Meteo"), consent, consent ? null : RayWeather.consentText());
         if (consent) {
             String city = prefs.getString("ray_weather_city", "");
-            add(home, 'a', "city", t("City", "Città"), city.isEmpty() ? t("not set", "non impostata") : city, null);
+            add(home, 'o', "city", t("City", "Città"), city.isEmpty() ? t("not set", "non impostata") : city, null);
         }
-        add(home, 'a', "apps", t("Manage apps", "Gestisci le app"), null, null);
-        add(home, 'a', "inputs", t("TV inputs", "Ingressi TV"), null, null);
+        add(home, 'o', "apps", t("Manage apps", "Gestisci le app"), null, null);
+        gap(home);
+        add(home, 'o', "inputs", t("TV inputs", "Ingressi TV"), null, null);
         return home;
     }
 
     private Section aboutSection() {
         Section about = new Section("about", t("Advanced", "Avanzate"));
-        add(about, 'a', "pointer", t("Pointer over apps", "Puntatore sopra le app"), onOff(Settings.canDrawOverlays(this)), null);
-        add(about, 'a', "media", t("App companion access", "Accesso della companion app"), null, null);
+        add(about, 'o', "pointer", t("Pointer over apps", "Puntatore sopra le app"), onOff(Settings.canDrawOverlays(this)), null);
+        add(about, 'o', "media", t("Playback access", "Accesso alla riproduzione"), onOff(RayMedia.hasAccess(this)),
+                t("Shows and controls what the other apps are playing", "Mostra e comanda cosa riproducono le altre app"));
         addVpnRows(about);
         if (updates) {
             toggle(about, "upd", t("Updates", "Aggiornamenti"), Updater.enabled(this), null);
-            toggle(about, "beta", t("Beta", "Beta"), Updater.beta(this),
+            gap(about);
+            toggle(about, "beta", t("Beta versions", "Versioni beta"), Updater.beta(this),
                     !Updater.beta(this) && Updater.versionName(this).contains("-")
                             ? t("Stays on this beta until a newer stable is out", "Resta su questa beta finché non esce una stabile più nuova") : null);
         }
         boolean mcp = RayMcp.enabled(this);
         toggle(about, "mcp", t("AI assistants", "Assistenti AI"), mcp,
-                t("Lets an AI assistant on your network control this TV like the phone remote: "
-                + "open apps, press keys, change the skin, the filter and the music. It needs the pairing key.",
-                "Permette a un assistente AI nella tua rete di comandare questa TV come il telecomando: "
-                + "aprire app, premere tasti, cambiare skin, filtro e musica. Serve la chiave di abbinamento."));
+                t("Lets an AI assistant on your network control this TV like the phone remote. It needs the pairing key.",
+                "Permette a un assistente AI nella tua rete di comandare questa TV come il telecomando. Serve la chiave di abbinamento."));
+        gap(about);
         String command = mcp ? RayMcp.command(this) : null;
         // the command carries the pairing key: on screen only when asked for
-        if (command != null) add(about, 'a', "mcpcommand", t("Show the command to paste", "Mostra il comando da incollare"), null, null);
+        if (command != null) add(about, 'o', "mcpcommand", t("Show the command to paste", "Mostra il comando da incollare"), null, null);
         if (RayDebug.open) toggle(about, "debug", t("Debug", "Debug"), RayDebug.enabled(this), null);
-        add(about, 'a', "android", t("Android settings", "Impostazioni Android"), null, null);
+        add(about, 'o', "android", t("Android settings", "Impostazioni Android"), null, null);
+        gap(about);
         add(about, 'i', "version", t("Version", "Versione"), Updater.versionName(this), null);
         add(about, 'i', "support", t("Support the project", "Sostieni il progetto"), "linktr.ee/made_in_Taly", null);
         return about;
@@ -321,15 +411,16 @@ public class MainActivity extends Activity implements Runnable {
     private void addVpnRows(Section about) {
         JSONObject vpn = RayVpn.state(this);
         add(about, 'i', "vpnstate", "VPN", vpn.optBoolean("active") ? t("in use", "in uso") : t("not in use", "non in uso"), null);
+        gap(about);
         JSONArray apps = vpn.optJSONArray("apps");
         String preferred = vpn.optString("preferred");
         for (int pass = 0; pass < 2 && apps != null; pass++)
             for (int i = 0; i < apps.length(); i++) {
                 JSONObject a = apps.optJSONObject(i);
                 if (a.optString("pkg").equals(preferred) == (pass == 0))
-                    add(about, 'a', "vpn:" + a.optString("pkg"), t("Open ", "Apri ") + a.optString("name"), null, null);
+                    add(about, 'o', "vpn:" + a.optString("pkg"), t("Open ", "Apri ") + a.optString("name"), null, null);
             }
-        add(about, 'a', "vpn:", t("VPN settings", "Impostazioni VPN"), null, null);
+        add(about, 'o', "vpn:", t("VPN settings", "Impostazioni VPN"), null, null);
     }
 
     // ---- Actions ----
@@ -429,8 +520,9 @@ public class MainActivity extends Activity implements Runnable {
             case "weather":
                 RayWeather.setConsent(this, !RayWeather.consent(this));
                 RaySocket.stateChanged();
+                if (RayWeather.consent(this)) openCity(); // without a city there is no weather
                 break;
-            case "city": new CityDialog(this, prefs, unit, main, refreshIfShown).show(); return true;
+            case "city": openCity(); return true;
             case "apps": startActivity(new Intent(this, RayLauncherActivity.class).putExtra("manage", true)); return true;
             case "inputs": {
                 Intent intent = new Intent("android.media.tv.action.SETUP_INPUTS");
@@ -442,6 +534,10 @@ public class MainActivity extends Activity implements Runnable {
         }
         refresh();
         return true;
+    }
+
+    private void openCity() {
+        new CityDialog(this, prefs, view, main, refreshIfShown).show();
     }
 
     private boolean pressAbout(Row r) {
@@ -456,8 +552,8 @@ public class MainActivity extends Activity implements Runnable {
                 break;
             case "mcpcommand": {
                 String line = RayMcp.command(this);
-                if (line != null) new AlertDialog.Builder(this).setTitle(t("AI assistants", "Assistenti AI")).setMessage(line)
-                        .setPositiveButton(t("Close", "Chiudi"), null).show();
+                if (line != null) show(new AlertDialog.Builder(this).setTitle(t("AI assistants", "Assistenti AI")).setMessage(line)
+                        .setPositiveButton(t("Close", "Chiudi"), null).create());
                 break;
             }
             case "debug": RayDebug.toggle(this); break;
@@ -473,11 +569,15 @@ public class MainActivity extends Activity implements Runnable {
     }
 
     private void setupAdb() {
+        if (adbBusy) return;
+        adbBusy = true;
+        refresh();
         new Thread(new Runnable() {
             @Override public void run() {
                 final boolean ok = RayAdb.setup(MainActivity.this);
                 main.post(new Runnable() {
                     @Override public void run() {
+                        adbBusy = false;
                         if (isFinishing() || isDestroyed()) return;
                         if (ok && DimAccessibilityService.instance == null) Compat.enableOrOpenAccessibility(MainActivity.this);
                         Toast.makeText(MainActivity.this, ok ? t("Full access on", "Accesso completo attivo")
@@ -534,9 +634,9 @@ public class MainActivity extends Activity implements Runnable {
                 if (nightKind() == 1 && prefs.getBoolean("schedule_on", false)) setNight(true);
                 break;
             }
-            case "red": red = Math.max(0, Math.min(100, red + d * 5)); applyFilter(); break;
-            case "bright": bright = Math.max(5, Math.min(100, bright + d * 5)); applyFilter(); break;
-            case "temp": temp = Math.max(1000, Math.min(4000, temp + d * 100)); applyFilter(); break;
+            case "red": filterOn = true; red = Math.max(0, Math.min(100, red + d * 5)); applyFilter(); break;
+            case "bright": filterOn = true; bright = Math.max(5, Math.min(100, bright + d * 5)); applyFilter(); break;
+            case "temp": filterOn = true; temp = Math.max(1000, Math.min(4000, temp + d * 100)); applyFilter(); break;
         }
     }
 
@@ -617,7 +717,8 @@ public class MainActivity extends Activity implements Runnable {
             if (!inRows) { inRows = true; paint(); }
             else if (adjustable) step(r, 1);
         } else if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
-            if (adjustable) step(r, -1);
+            boolean atMinimum = r != null && r.kind == 's' && r.frac <= 0 && e.getRepeatCount() == 0; // a held key stops there
+            if (adjustable && !atMinimum) step(r, -1);
             else if (inRows) { inRows = false; paint(); }
         } else if (inRows && e.getRepeatCount() == 0) {
             press(r);

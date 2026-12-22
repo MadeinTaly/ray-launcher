@@ -139,9 +139,9 @@ key("DPAD_RIGHT")
 check(state()["settings"]["focusedRow"] >= 0, "right enters the rows", state()["settings"])
 
 # what each section holds
-check(labels("screen") == ["Screen filter", "Warm filter", "Brightness", "Colour", "Night filter", "From", "To", "Cover the whole screen"], "Screen section", labels("screen"))
+check(labels("screen") == ["Screen filter", "Warm filter", "Brightness", "Filter colour", "Night filter", "From", "To", "Cover the whole screen", "MidnightBeam"], "Screen section", labels("screen"))
 phone_rows = labels("phone")
-check(phone_rows == ["Phone remote", "Pair", "Connected phones", "Forget"], "Phone section: no Optional row, no pointer", phone_rows)
+check(phone_rows == ["Phone remote", "Pair a phone", "Connected phones", "Forget all phones"], "Phone section: no Optional row, no pointer", phone_rows)
 home_rows = labels("home")
 check(home_rows[0] == "Full access" and home_rows[-2:] == ["Manage apps", "TV inputs"], "Home section", home_rows)
 adv = labels("about")
@@ -163,6 +163,15 @@ check("From=22:30" in state()["settings"]["rows"][night_row + 1], "right moves F
 check('"time":"22:30"' in prefs(), "the slot follows", prefs())
 key("DPAD_LEFT", .8)
 check("From=22:00" in state()["settings"]["rows"][night_row + 1], "left moves it back", state()["settings"]["rows"])
+key("BACK")
+check(state()["settings"]["focusedRow"] == -1, "back goes to the sections, also from a choice", state()["settings"])
+to_row("screen", "Warm filter")
+for _ in range(21):
+    key("DPAD_LEFT", .1)
+    if state()["settings"]["focusedRow"] == -1:
+        break
+check(state()["settings"]["focusedRow"] == -1, "left at the minimum of a slider goes to the sections", state()["settings"])
+to_row("screen", "From")
 key("DPAD_UP", .3)
 key("DPAD_CENTER", 2)
 check('name="schedule_on" value="false"' in prefs(), "OK again turns it off", prefs())
@@ -184,15 +193,15 @@ slots = reply.get("value")
 check(status == 200 and isinstance(slots, list) and len(slots) == 2 and all(x.get("model") == "tv" and "red" in x for x in slots), "the phone gets two flat slots it can load", reply)
 post("/api/schedule", {"enabled": False, "value": [], "resolved": []}, secret)
 
-# C5: Home > Manage apps with the D-pad and OK alone
+# C5: Home > Manage apps opens the app drawer on an app; its menu is one key away
 key("BACK", .5)
 key("BACK", 1)
 open_settings()
 to_row("home", "Manage apps")
 key("DPAD_CENTER", 2)
-check(state()["home"]["dialog"] and "Manage apps" in screen_text(), "Manage apps lists the apps", state()["home"])
-key("DPAD_CENTER", 1.5)
-check("App info" in screen_text(), "OK on an app opens its menu", state()["home"])
+check(state()["home"]["category"] == "apps", "Manage apps opens the drawer", state()["home"])
+key("MENU", 1.5)
+check(state()["home"]["dialog"] and "App info" in screen_text(), "Menu on an app opens its menu", state()["home"])
 key("BACK", 1)
 key("BACK", 1)
 

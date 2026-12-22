@@ -47,6 +47,7 @@ final class RayStockHero extends View {
     private final Bitmap surface;
     private final int textWidth, maxLines;
     private StaticLayout title, meta;
+    private Shader neon;
     private String initial;
     private float progress = -1;
     private boolean grid;
@@ -62,11 +63,11 @@ final class RayStockHero extends View {
         Typeface head;
         float size;
         if (RIVISTA.equals(skin.layout)) {
-            target.set(Math.round(w * .46f), 0, w, Math.round(h * .545f));
+            target.set(Math.round(w * .46f), Math.round(h * .19f), w, Math.round(h * .534f)); // below the discs: their labels need the plain page
             textWidth = Math.round(w * .39f);
             maxLines = 3;
             head = Fonts.serif();
-            size = 58 * u;
+            size = 54 * u;
         } else if (LACCA.equals(skin.layout)) {
             int r = Math.round(h * .17f), cx = Math.round(w * .74f), cy = Math.round(h * .37f); // clear of the discs and the rows
             target.set(cx - r, cy - r, cx + r, cy + r);
@@ -78,8 +79,8 @@ final class RayStockHero extends View {
             target.set(0, 0, w, h);
             textWidth = Math.round(w * .6f);
             maxLines = 2;
-            head = skin.cubeA != 0 ? Fonts.chakra(context) : Fonts.display(context, 500);
-            size = 52 * u;
+            head = skin.cubeA != 0 ? Fonts.pixel(context) : Fonts.display(context, 500);
+            size = (skin.cubeA != 0 ? 34 : 52) * u;
             titleP.setShadowLayer(14 * u, 0, 2 * u, 0x99000000);
             metaP.setShadowLayer(8 * u, 0, u, 0x99000000);
         }
@@ -119,7 +120,7 @@ final class RayStockHero extends View {
         p.setStrokeJoin(Paint.Join.ROUND);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setColor(skin.ring);
-        Random random = new Random(1471995);
+        Random random = new Random(7);
         Path path = new Path();
         for (int i = 0; i < 4; i++) {
             float x = i % 2 == 0 ? 0 : bw, y = bh * (.04f + random.nextFloat() * .55f), dir = i % 2 == 0 ? 1 : -1;
@@ -162,7 +163,7 @@ final class RayStockHero extends View {
         grid = true;
         initial = null;
         paintBack(null, 0);
-        title = layout(heading, titleP, Math.round(w * .5f), 1);
+        title = layout(heading, titleP, Math.round(w * .5f), skin.cubeA != 0 ? 2 : 1);
         meta = metaText == null || metaText.isEmpty() ? null : layout(metaText, metaP, Math.round(w * .5f), 1);
         progress = -1;
         crossfade();
@@ -186,6 +187,11 @@ final class RayStockHero extends View {
     }
 
     private void crossfade() {
+        if (skin.cubeA != 0) {
+            float wide = 0;
+            for (int i = 0; i < title.getLineCount(); i++) wide = Math.max(wide, title.getLineWidth(i));
+            neon = skin.neon(wide, title.getHeight());
+        }
         Bitmap b = front; front = back; back = b;
         boolean had = hasFront; hasFront = hasBack; hasBack = had;
         backCanvas = new Canvas(back);
@@ -239,7 +245,7 @@ final class RayStockHero extends View {
                 canvas.drawRect(0, 0, w, h, scrimTop);
                 canvas.drawRect(0, 0, w, h, scrimLeft);
             }
-            if (grid) canvas.drawColor(Color.argb(170, 6, 8, 14));
+            if (grid) canvas.drawColor(skin.light ? Color.argb(170, 255, 255, 255) : Color.argb(170, 6, 8, 14));
         }
         if (initial != null && rivista && !grid) {
             float y = target.exactCenterY() - (initialP.descent() + initialP.ascent()) / 2;
@@ -253,7 +259,7 @@ final class RayStockHero extends View {
         }
         float x = w * .05f;
         if (grid) {
-            canvas.save(); canvas.translate(x, h * .055f); title.draw(canvas); canvas.restore();
+            canvas.save(); canvas.translate(x, h * .055f); drawTitle(canvas); canvas.restore();
             if (meta != null) { canvas.save(); canvas.translate(x, h * .055f + title.getHeight() + 2 * u); meta.draw(canvas); canvas.restore(); }
             return;
         }
@@ -274,7 +280,12 @@ final class RayStockHero extends View {
             y -= 6 * u;
         }
         y -= title.getHeight();
-        canvas.save(); canvas.translate(x, y); title.draw(canvas); canvas.restore();
+        canvas.save(); canvas.translate(x, y); drawTitle(canvas); canvas.restore();
+    }
+
+    private void drawTitle(Canvas canvas) {
+        if (skin.cubeA != 0) titleP.setShader(neon);
+        title.draw(canvas);
     }
 
     private void drawPicture(Canvas canvas) {

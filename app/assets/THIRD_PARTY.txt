@@ -67,9 +67,20 @@ Software.
 
 == Fonts, SIL Open Font License 1.1, full texts in assets/fonts/OFL-*.txt ==
 
-Chakra Petch: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)
+Chakra Petch (subset of the glyphs): Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)
 Figtree: Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
 Instrument Sans: Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
+Sixtyfour: Copyright 2021 The Sixtyfour Project Authors (https://github.com/jenskutilek/homecomputer-fonts)
+
+== Weather data ==
+
+Weather data by Open-Meteo.com (https://open-meteo.com/), under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Shown rounded, with RAY's own icons and labels.
+
+== Colour temperature ==
+
+The kelvin to RGB curve follows the fit published by Tanner Helland
+(https://tannerhelland.com/2012/09/18/convert-temperature-rgb-algorithm-code.html).
 
 == Music ==
 

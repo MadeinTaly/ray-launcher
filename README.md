@@ -16,10 +16,11 @@ network, except for an optional weather lookup that stays off until you consent.
 ## Features
 
 - **Launcher**: the home has a *Continue watching* row (the "Watch Next" entries other Android TV apps publish, if you
-  allow it) above your apps row, which ends with *All apps*, a grid of everything installed. Long-press an app to pin it.
+  allow it) above your apps row. Press Down on the apps (or open *All apps*, the last card) for the drawer: everything
+  installed, by name, split into Video, Games, Music and Other. Long-press an app to pin, hide or uninstall it.
 - **Themes** (a theme is a skin): *Horizon*, *Magazine* and *Lacquer*, each with a **day** and a **night** variant that
   switch automatically at sunrise and sunset (or at fixed hours when weather is off). Horizon has an animated
-  synthwave background with a sun by day and a moon by night. It runs only on capable devices (at least 1.8 GB of
+  retrowave background: a banded neon sun over a wireframe valley, cyan and pink by night, sunset colours by day. It runs only on capable devices (at least 1.8 GB of
   RAM, 4 cores, OpenGL ES 3) and turns itself off if it measures slow frames; Settings: Automatic / On / Off.
   A skin is a `skin.json` with optional wallpaper images and icons, so you can make your own:
   see [docs/SKIN_FORMAT.md](docs/SKIN_FORMAT.md) and [`tools/skin_pack.py`](tools/skin_pack.py).
@@ -91,6 +92,8 @@ java -cp /tmp/ray-test dev.raylauncher.ScheduleMathTest test/spec-cases.txt
 
 (On Windows use `;` as the classpath separator.) `test/ray_smoke.py` is a live check against a TV (`RAY_HOST=<tv address> RAY_KEY=<pairing key>`);
 `test/remote_ui.cjs` checks the browser remote offline with Playwright.
+`PinGateTest`, `DevicesTest`, `HttpRequestTest`, `AppApiTest` and `RemoteServerTest` cover pairing, saved TVs and the local
+server; compile them with all of `app/src` and run them with a real `org.json` jar ahead of `android.jar`.
 
 On dev builds (`DEV=1 ./build.sh`) `test/ray_flow.py`, `test/ray_settings.py`, `test/ray_search.py` and `test/ray_phone.py` drive a TV and a phone (emulators or real) and check the state through the debug channel; `ray_phone.py` also injects the sensors to test the air mouse; `test/ray_real.py` checks a real TV with its real apps.
 
@@ -176,9 +179,12 @@ Full notices, also inside the app: [`app/assets/THIRD_PARTY.txt`](app/assets/THI
 | Icons, [Lucide](https://lucide.dev) (partly from Feather) | Lucide Icons and Contributors; Cole Bemis | ISC, MIT |
 | [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library), `app/src/io/nayuki/qrcodegen`, unmodified | Project Nayuki | MIT |
 | Font [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) | The Chakra Petch Project Authors | SIL OFL 1.1 |
+| Font [Sixtyfour](https://github.com/jenskutilek/homecomputer-fonts) | The Sixtyfour Project Authors | SIL OFL 1.1 |
 | Font [Figtree](https://github.com/erikdkennedy/figtree) | The Figtree Project Authors | SIL OFL 1.1 |
 | Font [Instrument Sans](https://github.com/Instrument/instrument-sans) | The Instrument Sans Project Authors | SIL OFL 1.1 |
 | Music: "Heavenly Loop" and "Slow Stride" by isaiah658, "Calm Track" by pmiller, from OpenGameArt | public domain dedication | CC0 1.0 (credit not required, given with thanks) |
+| Weather data by [Open-Meteo.com](https://open-meteo.com/) | Open-Meteo | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Colour temperature curve, after [Tanner Helland](https://tannerhelland.com/2012/09/18/convert-temperature-rgb-algorithm-code.html) | Tanner Helland | credited fit, own code |
 
 The RAY icon, the animated backgrounds and all screenshots are the project's own; screenshots show generated sample content.
 
@@ -188,13 +194,13 @@ If RAY is useful to you, you can support its development: https://linktr.ee/made
 
 ## Italiano
 
-RAY e un launcher Android TV leggero e open source, con app per il telefono. Home con la riga *Continua a guardare* sopra le app e
-la griglia *Tutte le app*; tre temi (Orizzonte, Rivista, Lacca) con aspetto giorno/notte (Orizzonte ha lo sfondo animato,
+RAY è un launcher Android TV leggero e open source, con app per il telefono. Home con la riga *Continua a guardare* sopra le app e
+il cassetto *Tutte le app* (Giù dalla riga delle app) diviso in Video, Giochi, Musica e Altro; tre temi (Orizzonte, Rivista, Lacca) con aspetto giorno/notte (Orizzonte ha lo sfondo animato,
 solo sui dispositivi capaci: almeno 1,8 GB di RAM, 4 core, GLES 3, e si spegne da solo se rallenta; Automatico/Acceso/Spento);
 ricerca unica anche a voce; telefono facoltativo (la TV funziona anche col solo telecomando a frecce) con schede Telecomando,
 Sul TV e Impostazioni, abbinamento con QR o codice a 4 cifre, mouse ad aria, condivisione di link verso la TV; accesso
 completo facoltativo (Impostazioni > Home); filtro schermo caldo con luminosità, temperatura colore e Filtro notturno. Nessun account, nessun
-tracciamento: la rete e usata nella tua rete locale; meteo e aggiornamenti sono descritti in [PRIVACY.md](PRIVACY.md).
+tracciamento: la rete è usata nella tua rete locale; meteo e aggiornamenti sono descritti in [PRIVACY.md](PRIVACY.md).
 Installazione, compilazione e formato delle skin sono descritti sopra e in [docs/SKIN_FORMAT.md](docs/SKIN_FORMAT.md).
 
 ## License

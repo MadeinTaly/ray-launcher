@@ -25,9 +25,10 @@ final class PhoneAirMouse implements SensorEventListener {
     private final Sensor rotationSensor;
     private final Sensor gyroSensor;
     private final Sensor accelSensor;
-    private boolean sensorRunning;
+    private boolean sensorRunning, failed;
     private volatile boolean calibrated;
-    private final RayMotionMath.Integrator integrator = new RayMotionMath.Integrator(); // sensor thread only
+    private volatile RayMotionMath.Integrator integrator = new RayMotionMath.Integrator(); // sensor thread only, once started
+    private final RayMotionMath.Hold hold = new RayMotionMath.Hold();
     private RayPointerSender udp;
     private android.os.HandlerThread sensorThread;
     private Handler sensorHandler;
@@ -49,7 +50,7 @@ final class PhoneAirMouse implements SensorEventListener {
     }
 
     boolean available() {
-        return rotationSensor != null || gyroSensor != null;
+        return !failed && (rotationSensor != null || gyroSensor != null);
     }
 
     boolean canStart() {
@@ -58,8 +59,11 @@ final class PhoneAirMouse implements SensorEventListener {
 
     /** The pointer is sent to the given TV (null: nowhere). */
     void start(JSONObject device) {
+        stop();
+        integrator = new RayMotionMath.Integrator(); // the phone may be held another way than last time
+        hold.clear();
         sens = Math.max(1, Math.min(400, prefs.getInt("ray_motion_sensitivity", 100)));
-        if (device != null && udp == null) {
+        if (device != null) {
             udp = new RayPointerSender(device.optString("host"), device.optString("key"), new RayPointerSender.Fallback() {
                 @Override public void send(final int dx, final int dy) {
                     main.post(new Runnable() { @Override public void run() {
@@ -79,15 +83,23 @@ final class PhoneAirMouse implements SensorEventListener {
             if (accelSensor != null) sensors.registerListener(this, accelSensor, SensorManager.SENSOR_DELAY_GAME, sensorHandler);
         } else if (rotationSensor != null) sensorRunning = sensors.registerListener(this, rotationSensor, fastest, sensorHandler);
         calibrated = false;
-        if (sensorRunning) activity.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (!sensorRunning) { stop(); failed = true; return; }
+        activity.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     void stop() {
         activity.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (sensorRunning && sensors != null) sensors.unregisterListener(this);
-        sensorRunning = false;
+        if (sensors != null) sensors.unregisterListener(this);
+        sensorRunning = failed = false;
         if (sensorThread != null) { sensorThread.quitSafely(); sensorThread = null; }
         if (udp != null) { udp.stop(); udp = null; }
+    }
+
+    boolean running() { return sensorRunning; }
+
+    /** A finger or a volume key goes down or up: the pointer stands still around it, so the press lands where it was aimed. */
+    void press(boolean down) {
+        if (down) hold.press(); else hold.release(android.os.SystemClock.elapsedRealtime());
     }
 
     void recalibrate() {
@@ -121,6 +133,7 @@ final class PhoneAirMouse implements SensorEventListener {
             moved = integrator.angles(orientation[0], orientation[1], event.timestamp, sens);
         }
         RayPointerSender u = udp;
+        moved &= !hold.on(android.os.SystemClock.elapsedRealtime());
         if (moved && u != null) u.add(integrator.dx, integrator.dy);
         if (RayDebug.open) { sensorEvents++; if (moved) { movedX += integrator.dx; movedY += integrator.dy; } }
     }

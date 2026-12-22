@@ -21,6 +21,8 @@ final class AppCatalog {
     private static final int HOME_APPS = 12;
     private static final java.util.regex.Pattern MEDIA_APP = java.util.regex.Pattern.compile("(?i)netflix|primevideo|amazon\\.avod|amazon\\.firetv\\.youtube|youtube|smarttube|kodi|xbmc|cloudstream|plex|stremio|disney|vlc|dazn|pluto|raiplay|infinity");
 
+    private static final java.util.regex.Pattern MUSIC_APP = java.util.regex.Pattern.compile("(?i)music|spotify|deezer|tidal|soundcloud|radio");
+
     static volatile List<AppEntry> cached = Collections.emptyList();
 
     final ArrayList<AppEntry> apps = new ArrayList<>();
@@ -44,6 +46,33 @@ final class AppCatalog {
     AppEntry find(String packageName) {
         for (AppEntry app : apps) if (app.packageName.equals(packageName)) return app;
         return null;
+    }
+
+    /** Apps kept out of the home, the drawer and the phone; the drawer lists them in their own section. */
+    static Set<String> hidden(Context context) {
+        return new HashSet<>(context.getSharedPreferences(DimService.PREFS, Context.MODE_PRIVATE).getStringSet("ray_hidden", Collections.<String>emptySet()));
+    }
+
+    /** "all", then the kinds of app installed here (only when there are at least two), then "hidden" if any. */
+    List<String> sections() {
+        ArrayList<String> out = new ArrayList<>();
+        for (String s : new String[]{"video", "games", "music", "other"}) for (AppEntry a : apps) if (inSection(a, s)) { out.add(s); break; }
+        if (out.size() < 2) out.clear();
+        out.add(0, "all");
+        for (AppEntry a : apps) if (inSection(a, "hidden")) { out.add("hidden"); break; }
+        return out;
+    }
+
+    boolean inSection(AppEntry app, String section) {
+        boolean hidden = hidden(activity).contains(app.packageName);
+        if (hidden || section.equals("hidden")) return hidden && section.equals("hidden");
+        return section.equals("all") || section.equals(kind(app));
+    }
+
+    private static String kind(AppEntry a) {
+        if (a.category == ApplicationInfo.CATEGORY_GAME || (a.flags & ApplicationInfo.FLAG_IS_GAME) != 0) return "games";
+        if (a.category == ApplicationInfo.CATEGORY_AUDIO || MUSIC_APP.matcher(a.packageName).find()) return "music";
+        return a.category == ApplicationInfo.CATEGORY_VIDEO || MEDIA_APP.matcher(a.packageName).find() ? "video" : "other";
     }
 
     void refresh() {
@@ -117,14 +146,15 @@ final class AppCatalog {
         for (String p : activity.prefs.getString("ray_pinned", "").split("\\n")) if (!p.isEmpty()) order.add(p);
         order.addAll(recentlyUsed);
         for (String p : activity.prefs.getString("ray_recent", "").split("\\n")) if (!p.isEmpty()) order.add(p);
+        Set<String> hidden = hidden(activity);
         ArrayList<Object> out = new ArrayList<>();
-        for (String p : order) { AppEntry a = find(p); if (a != null && out.size() < HOME_APPS) out.add(a); }
+        for (String p : order) { AppEntry a = find(p); if (a != null && !hidden.contains(p) && out.size() < HOME_APPS) out.add(a); }
         // a new TV: never an empty home, and what people watch before the utilities
         ArrayList<AppEntry> ranked = new ArrayList<>(apps);
         Collections.sort(ranked, new java.util.Comparator<AppEntry>() {
             @Override public int compare(AppEntry a, AppEntry b) { return Integer.compare(firstRank(a), firstRank(b)); }
         });
-        for (AppEntry a : ranked) if (out.size() < 8 && !out.contains(a)) out.add(a);
+        for (AppEntry a : ranked) if (out.size() < 8 && !out.contains(a) && !hidden.contains(a.packageName)) out.add(a);
         out.add("ph:apps");
         return out;
     }

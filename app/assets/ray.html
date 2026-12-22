@@ -23,11 +23,11 @@ svg{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-l
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 
 main{position:relative;width:min(100%,480px);min-height:100dvh;margin:auto;padding:calc(14px + env(safe-area-inset-top)) 18px calc(104px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
-.brand{position:relative;height:72px;flex:none;display:grid;justify-items:start;align-content:center;gap:2px}
-.brandmark{width:96px;height:34px;color:var(--accent)}
+.brand{height:48px;margin-bottom:12px;flex:none;display:flex;align-items:center;gap:8px}
+.brandmark{flex:none;width:52px;height:20px;color:var(--accent)}
 h1{margin:0;color:var(--accent);font-size:22px;font-weight:600}
 /* the TV in use: name and state; opens the TV chooser */
-.tvbtn{position:absolute;right:0;top:50%;margin-top:-24px;max-width:46%;min-height:48px;display:flex;align-items:center;gap:8px;padding:0 4px 0 10px;border:0;background:none;color:var(--ink);font-size:14px}
+.tvbtn{margin-left:auto;min-width:0;min-height:48px;display:flex;align-items:center;gap:8px;padding:0 4px 0 10px;border:0;background:none;color:var(--ink);font-size:14px}
 .tvbtn:active{transform:scale(.95)}
 .tvbtn span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .tvbtn:before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted)}
@@ -36,23 +36,27 @@ body[data-conn=down] .tvbtn:before{background:var(--bad)}
 body[data-conn=wait] .tvbtn:before{width:12px;height:12px;background:none;border:2px solid var(--line2);border-top-color:var(--accent);animation:spin .8s linear infinite}
 .status{display:flex;align-items:center;justify-content:center;width:max-content;max-width:100%;margin:2px auto 16px;min-height:28px;padding:4px 14px;border-radius:999px;background:var(--surface);color:var(--muted);font-size:12px}
 #getApk{background:none;margin:-6px auto 6px;min-height:0;padding:0;text-align:center;display:block;width:auto}
-body[data-conn=down] #status{color:var(--bad)}
+#status{border:1px solid var(--line);color:var(--ink);font-size:14px;text-align:center}#status.quiet{display:none}
+body[data-conn=down] #status,#status.err{color:var(--bad)}
+/* over the page, so a message never moves what is being tapped; on the remote tab it takes the free space above the controls */
+body[data-tab]:not([data-tab=remote]) #status{position:fixed;z-index:2;left:18px;right:18px;bottom:calc(64px + env(safe-area-inset-bottom));margin:0 auto;max-width:444px}
 
 /* connecting / TV not found */
 .offline{display:grid;justify-items:center;gap:6px;text-align:center;border-radius:20px;padding:20px 18px;margin:0 0 16px;background:var(--surface)}
 .offline b{font-size:18px;font-weight:600}.offline span{color:var(--muted);font-size:13px}
 .offline button{margin-top:10px;min-height:48px;padding:0 28px;border-radius:999px;border:0;background:var(--accent);color:var(--on-accent);font-weight:600}
-body[data-tab]:not([data-tab=remote]) .motion-row,body[data-tab]:not([data-tab=remote]) .motion-state{display:none}
+body[data-tab]:not([data-tab=remote]) #getApk,body[data-tab]:not([data-tab=remote]) .motion-row,body[data-tab]:not([data-tab=remote]) .motion-state{display:none}
 body[data-conn=wait] #remote,body[data-conn=wait] #tv,body[data-conn=down] #remote,body[data-conn=down] #tv{opacity:.4;pointer-events:none}
 
-.motion-toggle{display:none;margin:-4px auto 12px;min-height:40px;border:1px solid var(--line2);background:none;border-radius:999px;color:var(--accent);padding:0 16px;font-size:13px}
+.motion-toggle{display:none;margin:0 auto 12px;min-height:48px;border:1px solid var(--line2);background:none;border-radius:999px;color:var(--accent);padding:0 16px;font-size:13px}
 .native-motion .motion-toggle{display:block}
-.motion-row{display:flex;justify-content:center;gap:8px}#recenter{color:var(--ink)}.motion-row .motion-toggle{margin:-4px 0 12px;white-space:nowrap}
+.motion-row{display:flex;justify-content:center;gap:8px}#recenter{color:var(--ink)}.motion-row .motion-toggle{margin:0 0 12px;white-space:nowrap}
 @media(max-width:380px){.motion-row .motion-toggle{padding:0 10px}}
 .motion-toggle[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
-.motion-state{text-align:center;color:var(--muted);font-size:12px;margin:-5px 0 10px}
+.vol-pill{position:fixed;inset:14px 0 auto;width:max-content;margin:0 auto;padding:10px 20px;border:1px solid var(--line2);border-radius:999px;background:var(--surface2);color:var(--ink);font-size:15px;z-index:20;pointer-events:none}
+.motion-state{white-space:pre-line;text-align:center;color:var(--muted);font-size:12px;margin:-5px 0 10px}
 
-.panel{display:none}.panel.active{display:block;animation:rise .3s ease both}
+.panel{display:none}.panel.active{display:block;animation:rise .3s ease backwards}
 /* remote: controls sit low near the thumb. Geometry of this tab is fixed (muscle memory): do not change sizes, order or position. */
 #remote.active{display:flex;flex-direction:column;flex:1}#remote>*{flex:none;width:100%}#remote .media{margin-top:auto}
 .circle{border-radius:50%;display:grid;place-items:center;color:var(--ink);background:var(--surface);border:1px solid var(--line)}
@@ -87,18 +91,18 @@ body[data-conn=wait] #remote,body[data-conn=wait] #tv,body[data-conn=down] #remo
 .sel option{background:var(--surface);color:var(--ink)}
 input[type=range]{width:100%;min-height:48px;accent-color:var(--accent)}
 h2,h3{margin:0;font-weight:600}
-h3{font-size:18px}
+h3{font-size:18px;margin-bottom:10px}
 
 /* On TV */
-.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;animation:rise .3s ease both}
-.hero{display:grid;gap:10px}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;animation:rise .3s ease backwards}
 .now{display:flex;align-items:center;gap:12px}.now>div{min-width:0}
 .now .thumb{flex:none;width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:var(--surface)}
 .now h2{font-size:20px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .now p{margin:2px 0 0;color:var(--muted);font-size:14px}
-.hero.big{justify-items:center;text-align:center}.hero.big .ic{width:96px;height:96px;border-radius:24px;font-size:42px}
+.now .ic{width:56px;height:56px;border-radius:14px;font-size:24px}
 .ic{position:relative;flex:none;display:grid;place-items:center;overflow:hidden;background:var(--surface2);color:var(--accent);font-weight:700}
 .ic img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.ic.img{background:none}
 .bar{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.bar input{flex:1;min-width:0}
 .ctl{display:flex;justify-content:space-between;align-items:center;gap:6px}
 .ctl button{flex:1;min-width:0;min-height:56px;border-radius:16px;border:0;background:var(--surface);font-size:15px;font-weight:600;display:grid;place-items:center;padding:0}
@@ -107,28 +111,43 @@ h3{font-size:18px}
 .ctl2{justify-content:center;margin-top:6px}.ctl2 button{flex:0 1 96px;min-height:48px}
 .ctl #tvToggle{flex:none;width:72px;height:72px;border-radius:50%;background:var(--accent);color:var(--on-accent)}
 #tvToggle .i-pause{display:none}#tvToggle.on .i-pause{display:block}#tvToggle.on .i-play{display:none}
-.search{display:flex;gap:8px}
-#tvSearchW{display:grid;gap:6px}#tvSearchW label{font-size:15px}#tvSearchW p{margin:0;color:var(--muted);font-size:13px}
-.search .txt{flex:1;border-radius:999px;padding:0 18px}
+.tools{display:flex;gap:10px}.tools .btn{flex:none;padding:0 16px 0 12px}
+.search{position:relative;flex:1;min-width:0}
+.search .txt{text-overflow:ellipsis;border-radius:999px;padding:0 48px 0 18px}
 .search .txt::placeholder{color:var(--muted)}
-.search button{flex:none;width:48px;height:48px;padding:0;border-radius:50%}
+.search button{position:absolute;right:0;top:0;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:none;display:grid;place-items:center}
+.search svg{width:22px;height:22px}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
 .tile{display:grid;align-content:start;gap:6px;padding:0;border:0;background:none;text-align:left;color:var(--ink);min-width:0}
 .tile:active{transform:scale(.97)}
 .tile .pic{position:relative;display:grid;place-items:center;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--surface)}
 .tile .pic>img{width:100%;height:100%;object-fit:cover}
-.tile .pic .ic{width:56px;height:56px;border-radius:14px;font-size:24px}
 .tile .prog{position:absolute;left:0;bottom:0;height:3px;background:var(--accent)}
 .tile b{font-weight:500;font-size:14px;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .tile small{color:var(--muted);font-size:12px}
 .acts{display:flex;gap:6px}.acts .btn{flex:1 1 0;min-width:0;padding:0 8px}
-.chips{display:flex;gap:8px;overflow-x:auto;margin:0 -18px;padding:0 18px 4px;scrollbar-width:none}
-.chips .btn{flex:none;padding:0 14px 0 6px}.chips .ic{width:36px;height:36px;border-radius:10px;font-size:16px}
-.grid3{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:14px 8px}
-.grid3 .tile{justify-items:center;text-align:center}.grid3 .tile b{font-size:12px;-webkit-line-clamp:2}
-.grid3 .ic{width:56px;height:56px;border-radius:14px;font-size:24px}
+/* one row, scrolls sideways */
+.strip{display:flex;gap:12px;overflow-x:auto;margin:0 -18px;padding:0 18px 4px;scrollbar-width:none}
+.strip .tile{flex:none;width:156px}.strip .app{width:80px}.strip:has(.app){gap:4px}
+.app{justify-items:center;text-align:center;align-content:start}
+.app .ic{width:60px;height:60px;border-radius:15px;font-size:24px}
+.app b{max-width:100%;padding-top:2px;font-size:13px;overflow-wrap:break-word}
 .empty{color:var(--muted);text-align:center;padding:32px 0}
-#moreApps{justify-self:start}
+
+/* all apps: a full page over everything */
+html:has(#drawer[open]){overflow:hidden}
+#drawer{width:min(100%,480px);max-width:none;height:100dvh;max-height:none;margin:0 auto;padding:calc(8px + env(safe-area-inset-top)) 0 0;border:0;background:var(--bg);color:var(--ink)}
+#drawer[open]{display:flex;flex-direction:column;animation:rise .2s ease backwards}
+#drawer::backdrop{background:var(--bg)}
+.dhead{display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 18px}
+.dhead h2{font-size:22px;outline:0}
+.dhead button{width:48px;height:48px;padding:0;border:0;background:none;display:grid;place-items:center}
+#dq{flex:none;width:auto;margin:4px 14px 12px;border-radius:999px;padding:0 18px}
+#dq::placeholder{color:var(--muted)}
+#dMsg{margin:0 18px 10px;text-align:center;color:var(--bad);font-size:14px}#dMsg:empty{display:none}
+#dGrid{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px 14px calc(24px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(auto-fill,minmax(79px,1fr));align-content:start;gap:18px 4px;border-top:1px solid var(--line)}
+body:not([data-conn=ok]) #dGrid .tile{opacity:.4}
+#dGrid .empty{grid-column:1/-1;margin:0;overflow-wrap:anywhere}
 
 /* Settings: one level of drill-down */
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:60px;padding:0 4px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;font-size:18px}
@@ -136,7 +155,7 @@ h3{font-size:18px}
 .shead{display:flex;align-items:center;gap:4px;margin:0 0 6px -10px}
 .shead button{width:48px;height:48px;border:0;background:none;display:grid;place-items:center}
 .shead h2{font-size:24px}
-.page{display:grid;grid-template-columns:minmax(0,1fr);animation:rise .3s ease both}
+.page{display:grid;grid-template-columns:minmax(0,1fr);animation:rise .3s ease backwards}
 .field{display:grid;gap:8px;padding:14px 0;border-bottom:1px solid var(--line);border-width:0 0 1px}
 .field label,.field .l{font-size:15px}
 .field p{margin:0;color:var(--muted);font-size:13px}
@@ -147,15 +166,15 @@ fieldset.field{min-width:0;margin:0;border-style:solid;border-color:var(--line);
 
 /* bottom navigation, docked */
 .nav{position:fixed;z-index:2;bottom:0;left:0;right:0;width:100%;height:calc(52px + env(safe-area-inset-bottom));padding:4px 8px env(safe-area-inset-bottom);display:grid;grid-template-columns:repeat(3,1fr);gap:4px;border-radius:18px 18px 0 0;background:var(--surface);border-top:1px solid var(--line)}
-.nav button{background:none;border:0;border-radius:14px;color:var(--muted);display:grid;justify-items:center;align-content:center;gap:1px;font-size:11px;min-width:0}
+.nav button{background:none;border:0;border-radius:14px;color:var(--muted);display:grid;justify-items:center;align-content:center;gap:1px;font-size:12px;min-width:0}
 .nav button:active{transform:scale(.94)}
 .nav button.active{color:var(--accent);background:var(--tint)}
 .nav svg{width:20px;height:20px}
 main{padding-bottom:calc(68px + env(safe-area-inset-bottom))}
 
-@media(max-height:760px){.brand{height:56px}.brandmark{height:26px}.media{margin-bottom:14px}.quick{margin-bottom:14px}.dpad-wrap{margin-bottom:12px}.keys{max-width:236px}}
-@media(max-width:380px){main{padding-left:14px;padding-right:14px}.chips{margin:0 -14px;padding:0 14px 4px}}
-@media (max-height:720px){.keys{max-width:196px}.dpad-wrap{margin-bottom:6px}.brand{height:40px}.brandmark{height:20px}.status{margin-bottom:8px;min-height:24px}.media{margin-bottom:8px}.circle{width:54px;height:54px}.quick{margin-bottom:8px}.motion-toggle{min-height:34px}}
+@media(max-height:760px){.media{margin-bottom:14px}.quick{margin-bottom:14px}.dpad-wrap{margin-bottom:12px}.keys{max-width:236px}}
+@media(max-width:380px){main{padding-left:14px;padding-right:14px}.strip{margin:0 -14px;padding:0 14px 4px}}
+@media (max-height:720px){.keys{max-width:196px}.dpad-wrap{margin-bottom:6px}.brand{margin-bottom:4px}.status{margin-bottom:8px;min-height:24px}.media{margin-bottom:8px}.circle{width:54px;height:54px}.quick{margin-bottom:8px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 
 /* Cinema: a wireframe cube: gradient top and right edges, the left and bottom faces are
@@ -171,7 +190,7 @@ html.cube :is(.btn,.motion-toggle,.ctl button:not(#tvToggle),.offline button,.ca
 html.cube .btn:active:before,html.cube .motion-toggle:active:before,html.cube .ctl button:not(#tvToggle):active:before,html.cube .offline button:active:before,html.cube .cact button:active:before,html.cube .btn[aria-pressed=true]:before,html.cube .motion-toggle[aria-pressed=true]:before,html.cube .ctl button:not(#tvToggle)[aria-pressed=true]:before,html.cube .offline button[aria-pressed=true]:before,html.cube .cact button[aria-pressed=true]:before{background:var(--cube-g);height:calc(100% - .13em);border-image-slice:1}
 html.cube .btn:active:after,html.cube .motion-toggle:active:after,html.cube .ctl button:not(#tvToggle):active:after,html.cube .offline button:active:after,html.cube .cact button:active:after,html.cube .btn[aria-pressed=true]:after,html.cube .motion-toggle[aria-pressed=true]:after,html.cube .ctl button:not(#tvToggle)[aria-pressed=true]:after,html.cube .offline button[aria-pressed=true]:after,html.cube .cact button[aria-pressed=true]:after{background:var(--cube-g);width:calc(100% - .13em);border-image-slice:1}
 html.cube .btn.main,html.cube .motion-toggle[aria-pressed=true],html.cube .offline button{background:var(--cube-g);color:var(--on-accent)}
-html.cube .pair,html.cube .acts{gap:14px}html.cube .chips{padding-top:8px;padding-bottom:16px}
+html.cube :is(.pair,.acts,.tools,.ctl){gap:16px}
 html.cube .quick button>span:last-child{font-family:'Chakra Petch',var(--font);font-weight:500;text-transform:uppercase;letter-spacing:.5px}
 /* round: ring and face only */
 html.cube :is(.circle,.volume button,.ctl #tvToggle){border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,var(--cube-g) border-box}
@@ -181,10 +200,13 @@ html.cube .ctl #tvToggle{color:var(--ink)}
 html.cube .keys{border:2px solid transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,var(--cube-g) border-box}
 html.cube .keys button:active{background:var(--cube-g);color:var(--on-accent)}
 html.cube .keys [data-c=ok],html.cube .keys [data-c=ok]:active{background:var(--cube-g);color:var(--on-accent)}
+/* everything that is not a circle is square, like the cubes */
+html.cube :is(.volume,.volume button,.status,.offline,.sel,.txt,#dq,.now .thumb,.ic,.tile .pic,.pv,#dbgLog,.nav,.nav button){border-radius:0}
+html.cube .ctl2{margin-top:16px}
 
 /* connect screen (app, no TV open): one idea per screen */
 body.connect main>:not(.brand):not(#connect),body.connect .nav,body.connect .tvbtn{display:none!important}
-#connect{display:grid;gap:16px;align-content:start;padding-top:12px;animation:rise .3s ease both}
+#connect{display:grid;gap:16px;align-content:start;padding-top:12px;animation:rise .3s ease backwards}
 #connect h2{margin:0;font-size:26px;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
 #connect p{margin:0;color:var(--muted)}
 #cErr:empty{display:none}#connect #cErr{color:var(--bad)}
@@ -217,7 +239,8 @@ input.spec::-webkit-slider-runnable-track{background:var(--spec);height:8px;bord
   <p id="getApk" class="status" hidden><a href="/ray.apk" download>Download the Android app</a> and <a href="https://github.com/MadeinTaly/ray-launcher/releases/latest" target="_blank" rel="noopener">GitHub</a></p>
   <p id="status" class="status" role="status">Connecting…</p>
   <div id="offline" class="offline" hidden><b id="offTitle"></b><span id="offSub"></span><button id="retry" type="button"></button></div>
-  <div class="motion-row"><button class="motion-toggle" id="motionMode" aria-pressed="false">Pointer · Off</button><button class="motion-toggle" id="recenter" type="button" style="display:none">Recenter</button><button class="motion-toggle" id="voice" type="button" data-i="Cerca">Search</button></div><p class="motion-state" id="motionState" hidden></p>
+  <div class="motion-row"><button class="motion-toggle" id="motionMode" aria-pressed="false">Pointer off</button><button class="motion-toggle" id="recenter" type="button" style="display:none">Recenter</button><button class="motion-toggle" id="voice" type="button" data-i="Cerca">Search</button></div><p class="motion-state" id="motionState" hidden></p>
+  <div id="volPill" class="vol-pill" role="status" popover="manual" hidden></div>
   <section class="panel active" id="remote">
     <div class="media"><button class="circle" data-media="MEDIA_REWIND" aria-label="Rewind"><svg viewBox="0 0 32 32"><path d="M15 8 5 16l10 8V8Zm12 0-10 8 10 8V8Z"/></svg></button><button class="circle" data-media="MEDIA_PLAY_PAUSE" aria-label="Play or pause"><svg viewBox="0 0 32 32"><path d="M10 8v16M22 8v16" stroke-width="4"/></svg></button><button class="circle" data-media="MEDIA_FAST_FORWARD" aria-label="Fast forward"><svg viewBox="0 0 32 32"><path d="m5 8 10 8-10 8V8Zm12 0 10 8-10 8V8Z"/></svg></button></div>
     <div class="quick"><button data-action="back"><span class="circle"><svg viewBox="0 0 32 32"><path d="M26 16H7m9-9-9 9 9 9"/></svg></span><span data-i="Indietro">Back</span></button><button data-action="home"><span class="circle"><svg viewBox="0 0 32 32"><path d="m4 15 12-10 12 10v13H6V15m7 13V18h6v10"/></svg></span><span>Home</span></button><button data-action="menu"><span class="circle"><svg viewBox="0 0 32 32"><path d="M5 8h22M5 16h22M5 24h22"/></svg></span><span>Menu</span></button></div>
@@ -226,7 +249,7 @@ input.spec::-webkit-slider-runnable-track{background:var(--spec);height:8px;bord
 
   <section class="panel" id="tv">
     <div class="stack">
-      <div id="tvSearchW" hidden><label for="tvQuery" data-i="Cerca sulla TV">Search on the TV</label><form id="tvSearch" class="search"><input id="tvQuery" class="txt" type="search" enterkeyhint="search"><button class="btn" type="submit" aria-label="Search" data-a="aria-label" data-i="Cerca"><svg viewBox="0 0 32 32"><circle cx="14" cy="14" r="8"/><path d="m20 20 7 7"/></svg></button></form><p data-i="Scrivi, o tocca il microfono della tastiera">Type, or tap your keyboard's microphone</p></div>
+      <div id="tvTools" class="tools" hidden><form id="tvSearch" class="search"><input id="tvQuery" class="txt" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search on the TV" data-a="aria-label" data-i="Cerca sulla TV"><button type="submit" aria-label="Search" data-a="aria-label" data-i="Cerca"><svg viewBox="0 0 32 32"><circle cx="14" cy="14" r="8"/><path d="m20 20 7 7"/></svg></button></form><button type="button" class="btn" id="appsBtn" aria-haspopup="dialog"><svg viewBox="0 0 32 32"><path d="M6 6h7v7H6zM19 6h7v7h-7zM6 19h7v7H6zM19 19h7v7h-7z"/></svg><span data-i="App">Apps</span></button></div>
 
       <div id="tvApp" class="stack" hidden>
         <div id="tvPlay" class="stack" hidden>
@@ -237,21 +260,16 @@ input.spec::-webkit-slider-runnable-track{background:var(--spec);height:8px;bord
             <div class="ctl ctl2"><button type="button" data-mc="previous" aria-label="Previous" data-a="aria-label" data-i="Precedente"><svg viewBox="0 0 32 32"><path d="M8 7v18M26 7 12 16l14 9V7Z"/></svg></button><button type="button" data-mc="next" aria-label="Next" data-a="aria-label" data-i="Successivo"><svg viewBox="0 0 32 32"><path d="M24 7v18M6 7l14 9L6 25V7Z"/></svg></button></div>
           </div>
         </div>
-        <div id="tvAppHero" class="hero big" hidden><span class="ic" id="tvAppIc"></span><h2 id="tvAppName"></h2></div>
-        <div id="tvCont" hidden><h3 data-i="Continua a guardare">Continue watching</h3><div id="tvContL" class="tiles"></div></div>
-        <div id="tvSugg" hidden><h3 data-i="Suggeriti">Suggested</h3><div id="tvSuggL" class="tiles"></div></div>
         <div id="tvShort" class="stack" hidden>
-          <div class="acts"><button type="button" class="btn" data-action="back"><svg viewBox="0 0 32 32"><path d="M26 16H7m9-9-9 9 9 9"/></svg><span data-i="Indietro">Back</span></button><button type="button" class="btn" data-action="home"><svg viewBox="0 0 32 32"><path d="m4 15 12-10 12 10v13H6V15m7 13V18h6v10"/></svg><span>Home</span></button><button type="button" class="btn" id="tvKbd"><svg viewBox="0 0 32 32"><rect x="3" y="8" width="26" height="16" rx="3"/><path d="M8 14h1m4 0h1m4 0h1m4 0h1M10 19h12"/></svg><span data-i="Tastiera">Keyboard</span></button></div>
-          <div id="tvRecentW"><h3 data-i="App recenti">Recent apps</h3><div id="tvRecent" class="chips"></div></div>
+          <div class="now"><span class="ic" id="tvAppIc"></span><div><h2 id="tvAppName"></h2></div></div>
+          <div class="acts"><button type="button" class="btn" data-action="back"><svg viewBox="0 0 32 32"><path d="M26 16H7m9-9-9 9 9 9"/></svg><span data-i="Indietro">Back</span></button><button type="button" class="btn" data-action="home"><svg viewBox="0 0 32 32"><path d="m4 15 12-10 12 10v13H6V15m7 13V18h6v10"/></svg><span>Home</span></button></div>
         </div>
+        <div id="tvCont" hidden><h3 data-i="Continua a guardare">Continue watching</h3><div id="tvContL" class="strip"></div></div>
+        <div id="tvSugg" hidden><h3 data-i="Suggeriti">Suggested</h3><div id="tvSuggL" class="strip"></div></div>
       </div>
 
-      <div id="tvHome" class="stack" hidden>
-        <div id="tvAppsW"><h3 data-i="App">Apps</h3><div id="tvApps" class="tiles"></div></div>
-        <button type="button" class="btn" id="moreApps" aria-expanded="false" aria-controls="allGrid" data-i="Tutte le app">All apps</button>
-        <div id="allGrid" class="grid3" hidden></div>
-        <div id="tvFeedW"><h3 data-i="Continua a guardare">Continue watching</h3><div id="tvFeed" class="tiles"></div></div>
-      </div>
+      <div id="tvAppsW" hidden><h3 data-i="App recenti">Recent apps</h3><div id="tvApps" class="strip"></div></div>
+      <div id="tvFeedW" hidden><h3 data-i="Continua a guardare">Continue watching</h3><div id="tvFeed" class="tiles"></div></div>
       <p class="empty" id="tvEmpty" data-i="In attesa della TV…">Waiting for the TV…</p>
     </div>
   </section>
@@ -286,7 +304,7 @@ input.spec::-webkit-slider-runnable-track{background:var(--spec);height:8px;bord
     </div>
 
     <div class="page" data-page="motion" hidden>
-      <div class="field"><button type="button" class="btn" id="motionSettings" data-i="Sensibilità">Sensitivity</button><p id="motionHelp" data-i="Con Puntatore attivo, Volume giù seleziona e Volume su ricentra.">With Pointer on, volume down selects and volume up recenters.</p><p id="motionApp" hidden></p></div>
+      <div class="field"><button type="button" class="btn" id="motionSettings" data-i="Sensibilità">Sensitivity</button><label id="sensL" for="sens" hidden><span data-i="Sensibilità">Sensitivity</span> <span id="sensValue"></span></label><input id="sens" type="range" min="25" max="400" step="5" hidden><p id="motionHelp" data-i="Con Puntatore attivo, Volume giù seleziona e Volume su ricentra. Con Puntatore spento cambiano il volume della TV.">With Pointer on, volume down selects and volume up recenters. With Pointer off they change the TV volume.</p><p id="motionApp" hidden></p></div>
     </div>
 
     <div class="page" data-page="weather" hidden>
@@ -308,12 +326,18 @@ input.spec::-webkit-slider-runnable-track{background:var(--spec);height:8px;bord
     </div>
   </section>
 </main>
+<dialog id="drawer" aria-labelledby="dTitle">
+  <div class="dhead"><h2 id="dTitle" tabindex="-1" data-i="Tutte le app">All apps</h2><button type="button" id="dClose" aria-label="Close" data-a="aria-label" data-i="Chiudi"><svg viewBox="0 0 24 24" width="24" height="24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <input id="dq" class="txt" type="search" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p id="dMsg" role="status"></p>
+  <div id="dGrid"></div>
+</dialog>
 <nav class="nav" aria-label="Main navigation"><button class="active" data-tab="remote"><svg viewBox="0 0 32 32"><rect x="9" y="3" width="14" height="26" rx="4"/><circle cx="16" cy="10" r="2"/><path d="M13 18h6m-6 5h6"/></svg><span data-i="Telecomando">Remote</span></button><button data-tab="tv"><svg viewBox="0 0 32 32"><rect x="4" y="4" width="24" height="19" rx="2"/><path d="M12 28h8m-4-5v5"/></svg><span data-i="Sul TV">On TV</span></button><button data-tab="settings"><svg viewBox="0 0 32 32"><path d="M4 9h13m6 0h5M4 16h5m6 0h13M4 23h15m6 0h3"/><circle cx="20" cy="9" r="3"/><circle cx="12" cy="16" r="3"/><circle cx="22" cy="23" r="3"/></svg><span data-i="Impostazioni">Settings</span></button></nav>
 <script>
 const I18N={
- "de":{" is not reachable":" ist nicht erreichbar"," needs a new code":" braucht einen neuen Code","About":"Info","All apps":"Alle Apps","Apps":"Apps","Authenticating…":"Authentifizierung…","Automatic":"Automatisch","Back":"Zurück","Back online · tap to open":"Wieder online · zum Öffnen tippen","Change TV: ":"Fernseher wechseln: ","Check that it is on and on the same Wi-Fi. This page keeps looking.":"Prüfe, ob er eingeschaltet und im selben WLAN ist. Diese Seite sucht weiter.","Choose image…":"Bild wählen…","Cinema":"Kino","Command failed":"Befehl fehlgeschlagen","Connect your TV":"Verbinde deinen Fernseher","Connected":"Verbunden","Connecting…":"Verbinden…","Continue watching":"Weiterschauen","Copied":"Kopiert","Copy state":"Status kopieren","Day":"Tag","Day/night":"Tag/Nacht","Default wallpaper restored":"Standardhintergrund wiederhergestellt","Disconnected · reconnecting":"Getrennt · Neuverbindung","Enter the code shown on the TV.":"Gib den Code ein, der am Fernseher steht.","Error: ":"Fehler: ","Image too large (max 15 MB)":"Bild zu groß (max. 15 MB)","Install skin (.zip)":"Skin installieren (.zip)","Installed: ":"Installiert: ","Keyboard":"Tastatur","Look":"Aussehen","Looking for TVs with RAY…":"Suche nach Fernsehern mit RAY…","Make sure the phone and the TV are on the same Wi-Fi network.":"Prüfe, ob Telefon und Fernseher im selben Wi-Fi-Netzwerk sind.","Missing pairing key (#k=…)":"Kopplungsschlüssel fehlt (#k=…)","Move your phone to point. Tap OK to select.":"Bewege dein Telefon zum Zielen. Tippe auf OK zum Auswählen.","Needs a new code":"Neuer Code nötig","Network error":"Netzwerkfehler","Next":"Weiter","Night":"Nacht","No apps yet":"Noch keine Apps","Not reachable":"Nicht erreichbar","Off":"Aus","On":"An","On TV":"Am Fernseher","Open RAY on the TV, on the same Wi-Fi. It shows up here.":"Öffne RAY auf dem Fernseher im selben WLAN. Er erscheint hier.","Open-Meteo (no key)":"Open-Meteo (ohne Schlüssel)","Other TV":"Anderer Fernseher","Pairing key rejected":"Kopplungsschlüssel abgelehnt","Play or pause":"Wiedergabe oder Pause","Pointer":"Zeiger","Pointer paused.":"Zeiger pausiert.","Pointer requires the RAY app.":"Zeiger braucht die RAY-App.","Pointer unavailable on this phone.":"Zeiger auf diesem Telefon nicht verfügbar.","Pointer · ":"Zeiger · ","Position":"Position","Previous":"Zurück","Recent apps":"Zuletzt genutzte Apps","Recenter":"Neu zentrieren","Remote":"Fernbedienung","Reset":"Zurücksetzen","Restore":"Zurücksetzen","Retry":"Erneut versuchen","Same as TV":"Wie der Fernseher","Saved":"Gespeichert","Scan QR":"QR-Code scannen","Scene":"Szene","Screen":"Bildschirm","Screen light":"Bildschirmlicht","Search":"Suchen","Search in ":"Suchen in ","Search on the TV":"Am Fernseher suchen","Sensitivity":"Empfindlichkeit","Settings":"Einstellungen","Stop":"Stopp","Suggested":"Vorschläge","Support RAY":"RAY unterstützen","TV not found":"Fernseher nicht gefunden","TV panel: ":"Panel am Fernseher: ","TV wallpaper":"Fernseher-Hintergrund","Tap it and enter the code shown on the TV.":"Tippe darauf und gib den Code vom Fernseher ein.","The TV cannot show the code. Scan the QR on the TV instead.":"Der Fernseher kann den Code nicht anzeigen. Scanne stattdessen den QR-Code am Fernseher.","The code expired. Choose the TV again.":"Der Code ist abgelaufen. Wähle den Fernseher erneut.","Theme":"Design","To control other apps, turn on RAY in Settings > Accessibility on the TV":"Um andere Apps zu steuern, aktiviere RAY unter Einstellungen > Bedienungshilfen auf dem Fernseher","Too many tries. Choose the TV again.":"Zu viele Versuche. Wähle den Fernseher erneut.","Type, or tap your keyboard's microphone":"Tippe oder nutze das Mikrofon der Tastatur","Unknown city or invalid key":"Unbekannte Stadt oder ungültiger Schlüssel","Wait a few seconds and try again.":"Warte einige Sekunden und versuche es erneut.","Waiting for the TV…":"Warte auf den Fernseher…","Wallpaper updated":"Hintergrund aktualisiert","Weather":"Wetter","With Pointer on, volume down selects and volume up recenters.":"Bei aktivem Zeiger wählt Leiser aus und Lauter zentriert neu.","Wrong code. Try again.":"Falscher Code. Versuche es erneut.","last key ":"letzte Taste ","min left":"Min. übrig","off":"nein","on":"ja"},
- "fr":{" is not reachable":" est injoignable"," needs a new code":" a besoin d'un nouveau code","About":"À propos","All apps":"Toutes les apps","Apps":"Apps","Authenticating…":"Authentification…","Automatic":"Automatique","Back":"Retour","Back online · tap to open":"De nouveau en ligne · touche pour ouvrir","Change TV: ":"Changer de TV : ","Check that it is on and on the same Wi-Fi. This page keeps looking.":"Vérifie qu'elle est allumée et sur le même Wi-Fi. Cette page continue de chercher.","Choose image…":"Choisir une image…","Cinema":"Cinéma","Command failed":"Échec de la commande","Connect your TV":"Connecte ta TV","Connected":"Connecté","Connecting…":"Connexion…","Continue watching":"Reprendre la lecture","Copied":"Copié","Copy state":"Copier l'état","Day":"Jour","Day/night":"Jour/nuit","Default wallpaper restored":"Fond d'écran par défaut rétabli","Disconnected · reconnecting":"Déconnecté · reconnexion","Enter the code shown on the TV.":"Saisis le code affiché sur la TV.","Error: ":"Erreur : ","Image too large (max 15 MB)":"Image trop grande (max 15 Mo)","Install skin (.zip)":"Installer un skin (.zip)","Installed: ":"Installé : ","Keyboard":"Clavier","Look":"Apparence","Looking for TVs with RAY…":"Recherche de TV avec RAY…","Make sure the phone and the TV are on the same Wi-Fi network.":"Vérifie que le téléphone et la TV sont sur le même réseau Wi-Fi.","Missing pairing key (#k=…)":"Clé d'association manquante (#k=…)","Move your phone to point. Tap OK to select.":"Bouge ton téléphone pour viser. Touche OK pour sélectionner.","Needs a new code":"Nouveau code requis","Network error":"Erreur réseau","Next":"Suivant","Night":"Nuit","No apps yet":"Aucune app pour l'instant","Not reachable":"Injoignable","Off":"Désactivé","On":"Activé","On TV":"Sur la TV","Open RAY on the TV, on the same Wi-Fi. It shows up here.":"Ouvre RAY sur la TV, sur le même Wi-Fi. Elle apparaîtra ici.","Open-Meteo (no key)":"Open-Meteo (sans clé)","Other TV":"Autre TV","Pairing key rejected":"Clé d'association refusée","Play or pause":"Lecture ou pause","Pointer":"Pointeur","Pointer paused.":"Pointeur en pause.","Pointer requires the RAY app.":"Le pointeur nécessite l'app RAY.","Pointer unavailable on this phone.":"Pointeur indisponible sur ce téléphone.","Pointer · ":"Pointeur · ","Position":"Position","Previous":"Précédent","Recent apps":"Apps récentes","Recenter":"Recentrer","Remote":"Télécommande","Reset":"Réinitialiser","Restore":"Rétablir","Retry":"Réessayer","Same as TV":"Comme la TV","Saved":"Enregistré","Scan QR":"Scanner le QR","Scene":"Ambiance","Screen":"Écran","Screen light":"Lumière d'écran","Search":"Rechercher","Search in ":"Rechercher dans ","Search on the TV":"Rechercher sur la TV","Sensitivity":"Sensibilité","Settings":"Paramètres","Stop":"Arrêter","Suggested":"Suggestions","Support RAY":"Soutenir RAY","TV not found":"TV introuvable","TV panel: ":"Panneau de la TV: ","TV wallpaper":"Fond d'écran de la TV","Tap it and enter the code shown on the TV.":"Touche-la et saisis le code affiché sur la TV.","The TV cannot show the code. Scan the QR on the TV instead.":"La TV ne peut pas afficher le code. Scanne plutôt le QR de la TV.","The code expired. Choose the TV again.":"Le code a expiré. Choisis à nouveau la TV.","Theme":"Thème","To control other apps, turn on RAY in Settings > Accessibility on the TV":"Pour contrôler les autres apps, active RAY dans Paramètres > Accessibilité sur la TV","Too many tries. Choose the TV again.":"Trop d'essais. Choisis à nouveau la TV.","Type, or tap your keyboard's microphone":"Écris, ou touche le micro du clavier","Unknown city or invalid key":"Ville inconnue ou clé invalide","Wait a few seconds and try again.":"Attends quelques secondes et réessaie.","Waiting for the TV…":"En attente de la TV…","Wallpaper updated":"Fond d'écran mis à jour","Weather":"Météo","With Pointer on, volume down selects and volume up recenters.":"Avec Pointeur activé, volume bas sélectionne et volume haut recentre.","Wrong code. Try again.":"Code incorrect. Réessaie.","last key ":"dernière touche ","min left":"min restantes","off":"non","on":"oui"},
- "es":{" is not reachable":" no está accesible"," needs a new code":" necesita un código nuevo","About":"Acerca de","All apps":"Todas las apps","Apps":"Apps","Authenticating…":"Autenticando…","Automatic":"Automático","Back":"Atrás","Back online · tap to open":"De nuevo en línea · toca para abrir","Change TV: ":"Cambiar de TV: ","Check that it is on and on the same Wi-Fi. This page keeps looking.":"Comprueba que esté encendida y en la misma red Wi-Fi. Esta página sigue buscando.","Choose image…":"Elegir imagen…","Cinema":"Cine","Command failed":"Comando fallido","Connect your TV":"Conecta tu TV","Connected":"Conectado","Connecting…":"Conectando…","Continue watching":"Continuar viendo","Copied":"Copiado","Copy state":"Copiar estado","Day":"Día","Day/night":"Día/noche","Default wallpaper restored":"Fondo predeterminado restaurado","Disconnected · reconnecting":"Desconectado · reconectando","Enter the code shown on the TV.":"Escribe el código que muestra la TV.","Error: ":"Error: ","Image too large (max 15 MB)":"Imagen demasiado grande (máx. 15 MB)","Install skin (.zip)":"Instalar skin (.zip)","Installed: ":"Instalado: ","Keyboard":"Teclado","Look":"Aspecto","Looking for TVs with RAY…":"Buscando TVs con RAY…","Make sure the phone and the TV are on the same Wi-Fi network.":"Comprueba que el teléfono y la TV estén en la misma red Wi-Fi.","Missing pairing key (#k=…)":"Falta la clave de vinculación (#k=…)","Move your phone to point. Tap OK to select.":"Mueve el teléfono para apuntar. Toca OK para seleccionar.","Needs a new code":"Necesita un código nuevo","Network error":"Error de red","Next":"Siguiente","Night":"Noche","No apps yet":"Aún no hay apps","Not reachable":"No accesible","Off":"Desactivado","On":"Activado","On TV":"En la TV","Open RAY on the TV, on the same Wi-Fi. It shows up here.":"Abre RAY en la TV, en la misma red Wi-Fi. Aparecerá aquí.","Open-Meteo (no key)":"Open-Meteo (sin clave)","Other TV":"Otra TV","Pairing key rejected":"Clave de vinculación rechazada","Play or pause":"Reproducir o pausar","Pointer":"Puntero","Pointer paused.":"Puntero en pausa.","Pointer requires the RAY app.":"El puntero necesita la app RAY.","Pointer unavailable on this phone.":"Puntero no disponible en este teléfono.","Pointer · ":"Puntero · ","Position":"Posición","Previous":"Anterior","Recent apps":"Apps recientes","Recenter":"Recentrar","Remote":"Mando","Reset":"Restablecer","Restore":"Restaurar","Retry":"Reintentar","Same as TV":"Como la TV","Saved":"Guardado","Scan QR":"Escanear QR","Scene":"Escena","Screen":"Pantalla","Screen light":"Luz de pantalla","Search":"Buscar","Search in ":"Buscar en ","Search on the TV":"Buscar en la TV","Sensitivity":"Sensibilidad","Settings":"Ajustes","Stop":"Detener","Suggested":"Sugerencias","Support RAY":"Apoyar RAY","TV not found":"TV no encontrada","TV panel: ":"Panel de la TV: ","TV wallpaper":"Fondo de la TV","Tap it and enter the code shown on the TV.":"Tócala y escribe el código que muestra la TV.","The TV cannot show the code. Scan the QR on the TV instead.":"La TV no puede mostrar el código. Escanea el QR de la TV.","The code expired. Choose the TV again.":"El código ha caducado. Elige la TV de nuevo.","Theme":"Tema","To control other apps, turn on RAY in Settings > Accessibility on the TV":"Para controlar otras apps, activa RAY en Ajustes > Accesibilidad de la TV","Too many tries. Choose the TV again.":"Demasiados intentos. Elige la TV de nuevo.","Type, or tap your keyboard's microphone":"Escribe, o toca el micrófono del teclado","Unknown city or invalid key":"Ciudad desconocida o clave no válida","Wait a few seconds and try again.":"Espera unos segundos e inténtalo de nuevo.","Waiting for the TV…":"Esperando a la TV…","Wallpaper updated":"Fondo actualizado","Weather":"Tiempo","With Pointer on, volume down selects and volume up recenters.":"Con Puntero activado, bajar volumen selecciona y subir volumen recentra.","Wrong code. Try again.":"Código incorrecto. Inténtalo de nuevo.","last key ":"última tecla ","min left":"min restantes","off":"no","on":"sí"}};
+ "de":{"For the weather the TV contacts the chosen service (Open-Meteo, servers in the EU; or OpenWeatherMap) and sends the city name and its coordinates; the service sees the TV’s IP address. Nothing else is sent.": "Für das Wetter kontaktiert der Fernseher den gewählten Dienst (Open-Meteo, Server in der EU; oder OpenWeatherMap) und sendet den Namen der Stadt und ihre Koordinaten; der Dienst sieht die IP-Adresse des Fernsehers. Sonst werden keine Daten gesendet.","Filter on":"Filter an","Filter off":"Filter aus","Warm filter":"Warmer Filter","Colour (lower = redder)":"Farbe (niedriger = röter)","Hold to see the original":"Halten, um das Original zu sehen","Original":"Original","City":"Stadt","API key (empty keeps the saved one)":"API-Schlüssel (leer = gespeicherten behalten)","Save":"Speichern","Cancel":"Abbrechen","Accept":"Akzeptieren","Turn on weather":"Wetter einschalten","Turn off weather":"Wetter ausschalten","Close":"Schließen","Filter apps":"Apps filtern","No app matches ":"Keine App passt zu ","Opening ":"Öffne ","Pointer off":"Zeiger aus","Pointer on":"Zeiger an"," is not reachable":" ist nicht erreichbar"," needs a new code":" braucht einen neuen Code","About":"Info","All apps":"Alle Apps","Apps":"Apps","Authenticating…":"Authentifizierung…","Automatic":"Automatisch","Back":"Zurück","Back online, tap to open":"Wieder online, zum Öffnen tippen","Change TV: ":"Fernseher wechseln: ","Check that it is on and on the same Wi-Fi. This page keeps looking.":"Prüfe, ob er eingeschaltet und im selben WLAN ist. Diese Seite sucht weiter.","Choose image…":"Bild wählen…","Cinema":"Kino","Command failed":"Befehl fehlgeschlagen","Connect your TV":"Verbinde deinen Fernseher","Connected":"Verbunden","Connecting…":"Verbinden…","Continue watching":"Weiterschauen","Copied":"Kopiert","Copy state":"Status kopieren","Day":"Tag","Day/night":"Tag/Nacht","Default wallpaper restored":"Standardhintergrund wiederhergestellt","Disconnected, reconnecting…":"Getrennt, verbinde neu…","Enter the code shown on the TV.":"Gib den Code ein, der am Fernseher steht.","Error: ":"Fehler: ","Image too large (max 15 MB)":"Bild zu groß (max. 15 MB)","Install skin (.zip)":"Skin installieren (.zip)","Installed: ":"Installiert: ","Look":"Aussehen","Looking for TVs with RAY…":"Suche nach Fernsehern mit RAY…","Make sure the phone and the TV are on the same Wi-Fi network.":"Prüfe, ob Telefon und Fernseher im selben Wi-Fi-Netzwerk sind.","Missing pairing key (#k=…)":"Kopplungsschlüssel fehlt (#k=…)","Move your phone to point. Tap OK to select.":"Bewege das Telefon zum Zielen, OK wählt aus.","Volume keys: down selects, up recenters.":"Lautstärketasten: − wählt aus, + zentriert.","TV volume":"TV-Lautstärke","Needs a new code":"Neuer Code nötig","Network error":"Netzwerkfehler","Next":"Weiter","Night":"Nacht","No apps yet":"Noch keine Apps","Not reachable":"Nicht erreichbar","On TV":"Am Fernseher","Open RAY on the TV, on the same Wi-Fi. It shows up here.":"Öffne RAY auf dem Fernseher im selben WLAN. Er erscheint hier.","Open-Meteo (no key)":"Open-Meteo (ohne Schlüssel)","Other TV":"Anderer Fernseher","Pairing key rejected":"Kopplungsschlüssel abgelehnt","Play or pause":"Wiedergabe oder Pause","Pointer":"Zeiger","Pointer requires the RAY app.":"Zeiger braucht die RAY-App.","Pointer unavailable on this phone.":"Zeiger auf diesem Telefon nicht verfügbar.","Position":"Position","Previous":"Zurück","Recent apps":"Zuletzt genutzte Apps","Recenter":"Neu zentrieren","Remote":"Fernbedienung","Reset":"Zurücksetzen","Restore":"Zurücksetzen","Retry":"Erneut versuchen","Same as TV":"Wie der Fernseher","Saved":"Gespeichert","Scan QR":"QR-Code scannen","Scene":"Szene","Screen":"Bildschirm","Screen light":"Bildschirmlicht","Search":"Suchen","Search in ":"Suchen in ","Search on the TV":"Am Fernseher suchen","Sensitivity":"Empfindlichkeit","Settings":"Einstellungen","Stop":"Stopp","Suggested":"Vorschläge","Support RAY":"RAY unterstützen","TV not found":"Fernseher nicht gefunden","TV panel: ":"Panel am Fernseher: ","TV wallpaper":"Fernseher-Hintergrund","Tap it and enter the code shown on the TV.":"Tippe darauf und gib den Code vom Fernseher ein.","The TV cannot show the code. Scan the QR on the TV instead.":"Der Fernseher kann den Code nicht anzeigen. Scanne stattdessen den QR-Code am Fernseher.","The code expired. Choose the TV again.":"Der Code ist abgelaufen. Wähle den Fernseher erneut.","Theme":"Design","To control other apps, turn on RAY in Settings > Accessibility on the TV":"Um andere Apps zu steuern, aktiviere RAY unter Einstellungen > Bedienungshilfen auf dem Fernseher","Too many tries. Choose the TV again.":"Zu viele Versuche. Wähle den Fernseher erneut.","Unknown city or invalid key":"Unbekannte Stadt oder ungültiger Schlüssel","Wait a few seconds and try again.":"Warte einige Sekunden und versuche es erneut.","Waiting for the TV…":"Warte auf den Fernseher…","Wallpaper updated":"Hintergrund aktualisiert","Weather":"Wetter","With Pointer on, volume down selects and volume up recenters. With Pointer off they change the TV volume.":"Bei aktivem Zeiger wählt Leiser aus und Lauter zentriert neu. Bei inaktivem Zeiger ändern sie die TV-Lautstärke.","Wrong code. Try again.":"Falscher Code. Versuche es erneut.","last key ":"letzte Taste ","min left":"Min. übrig","off":"nein","on":"ja"},
+ "fr":{"For the weather the TV contacts the chosen service (Open-Meteo, servers in the EU; or OpenWeatherMap) and sends the city name and its coordinates; the service sees the TV’s IP address. Nothing else is sent.": "Pour la météo, la TV contacte le service choisi (Open-Meteo, serveurs dans l'UE ; ou OpenWeatherMap) en envoyant le nom de la ville et ses coordonnées ; le service voit l'adresse IP de la TV. Aucune autre donnée n'est envoyée.","Filter on":"Filtre actif","Filter off":"Filtre désactivé","Warm filter":"Filtre chaud","Colour (lower = redder)":"Couleur (plus bas = plus rouge)","Hold to see the original":"Maintenir pour voir l'original","Original":"Original","City":"Ville","API key (empty keeps the saved one)":"Clé API (vide = garder celle enregistrée)","Save":"Enregistrer","Cancel":"Annuler","Accept":"Accepter","Turn on weather":"Activer la météo","Turn off weather":"Désactiver la météo","Close":"Fermer","Filter apps":"Filtrer les apps","No app matches ":"Aucune app ne correspond à ","Opening ":"Ouverture de ","Pointer off":"Pointeur désactivé","Pointer on":"Pointeur activé"," is not reachable":" est injoignable"," needs a new code":" a besoin d'un nouveau code","About":"À propos","All apps":"Toutes les apps","Apps":"Apps","Authenticating…":"Authentification…","Automatic":"Automatique","Back":"Retour","Back online, tap to open":"De nouveau en ligne, touche pour ouvrir","Change TV: ":"Changer de TV : ","Check that it is on and on the same Wi-Fi. This page keeps looking.":"Vérifie qu'elle est allumée et sur le même Wi-Fi. Cette page continue de chercher.","Choose image…":"Choisir une image…","Cinema":"Cinéma","Command failed":"Échec de la commande","Connect your TV":"Connecte ta TV","Connected":"Connecté","Connecting…":"Connexion…","Continue watching":"Reprendre la lecture","Copied":"Copié","Copy state":"Copier l'état","Day":"Jour","Day/night":"Jour/nuit","Default wallpaper restored":"Fond d'écran par défaut rétabli","Disconnected, reconnecting…":"Déconnecté, reconnexion…","Enter the code shown on the TV.":"Saisis le code affiché sur la TV.","Error: ":"Erreur : ","Image too large (max 15 MB)":"Image trop grande (max 15 Mo)","Install skin (.zip)":"Installer un skin (.zip)","Installed: ":"Installé : ","Look":"Apparence","Looking for TVs with RAY…":"Recherche de TV avec RAY…","Make sure the phone and the TV are on the same Wi-Fi network.":"Vérifie que le téléphone et la TV sont sur le même réseau Wi-Fi.","Missing pairing key (#k=…)":"Clé d'association manquante (#k=…)","Move your phone to point. Tap OK to select.":"Bouge ton téléphone pour viser. Touche OK pour sélectionner.","Volume keys: down selects, up recenters.":"Touches volume : bas sélectionne, haut recentre.","TV volume":"Volume de la TV","Needs a new code":"Nouveau code requis","Network error":"Erreur réseau","Next":"Suivant","Night":"Nuit","No apps yet":"Aucune app pour l'instant","Not reachable":"Injoignable","On TV":"Sur la TV","Open RAY on the TV, on the same Wi-Fi. It shows up here.":"Ouvre RAY sur la TV, sur le même Wi-Fi. Elle apparaîtra ici.","Open-Meteo (no key)":"Open-Meteo (sans clé)","Other TV":"Autre TV","Pairing key rejected":"Clé d'association refusée","Play or pause":"Lecture ou pause","Pointer":"Pointeur","Pointer requires the RAY app.":"Le pointeur nécessite l'app RAY.","Pointer unavailable on this phone.":"Pointeur indisponible sur ce téléphone.","Position":"Position","Previous":"Précédent","Recent apps":"Apps récentes","Recenter":"Recentrer","Remote":"Télécommande","Reset":"Réinitialiser","Restore":"Rétablir","Retry":"Réessayer","Same as TV":"Comme la TV","Saved":"Enregistré","Scan QR":"Scanner le QR","Scene":"Ambiance","Screen":"Écran","Screen light":"Lumière d'écran","Search":"Rechercher","Search in ":"Rechercher dans ","Search on the TV":"Rechercher sur la TV","Sensitivity":"Sensibilité","Settings":"Paramètres","Stop":"Arrêter","Suggested":"Suggestions","Support RAY":"Soutenir RAY","TV not found":"TV introuvable","TV panel: ":"Panneau de la TV: ","TV wallpaper":"Fond d'écran de la TV","Tap it and enter the code shown on the TV.":"Touche-la et saisis le code affiché sur la TV.","The TV cannot show the code. Scan the QR on the TV instead.":"La TV ne peut pas afficher le code. Scanne plutôt le QR de la TV.","The code expired. Choose the TV again.":"Le code a expiré. Choisis à nouveau la TV.","Theme":"Thème","To control other apps, turn on RAY in Settings > Accessibility on the TV":"Pour contrôler les autres apps, active RAY dans Paramètres > Accessibilité sur la TV","Too many tries. Choose the TV again.":"Trop d'essais. Choisis à nouveau la TV.","Unknown city or invalid key":"Ville inconnue ou clé invalide","Wait a few seconds and try again.":"Attends quelques secondes et réessaie.","Waiting for the TV…":"En attente de la TV…","Wallpaper updated":"Fond d'écran mis à jour","Weather":"Météo","With Pointer on, volume down selects and volume up recenters. With Pointer off they change the TV volume.":"Avec Pointeur activé, volume bas sélectionne et volume haut recentre. Avec Pointeur désactivé, ils règlent le volume de la TV.","Wrong code. Try again.":"Code incorrect. Réessaie.","last key ":"dernière touche ","min left":"min restantes","off":"non","on":"oui"},
+ "es":{"For the weather the TV contacts the chosen service (Open-Meteo, servers in the EU; or OpenWeatherMap) and sends the city name and its coordinates; the service sees the TV’s IP address. Nothing else is sent.": "Para el tiempo, la TV contacta con el servicio elegido (Open-Meteo, servidores en la UE; u OpenWeatherMap) enviando el nombre de la ciudad y sus coordenadas; el servicio ve la dirección IP de la TV. No se envía ningún otro dato.","Filter on":"Filtro activo","Filter off":"Filtro apagado","Warm filter":"Filtro cálido","Colour (lower = redder)":"Color (más bajo = más rojo)","Hold to see the original":"Mantén pulsado para ver el original","Original":"Original","City":"Ciudad","API key (empty keeps the saved one)":"Clave API (vacía = conservar la guardada)","Save":"Guardar","Cancel":"Cancelar","Accept":"Aceptar","Turn on weather":"Activar el tiempo","Turn off weather":"Desactivar el tiempo","Close":"Cerrar","Filter apps":"Filtrar apps","No app matches ":"Ninguna app coincide con ","Opening ":"Abriendo ","Pointer off":"Puntero desactivado","Pointer on":"Puntero activado"," is not reachable":" no está accesible"," needs a new code":" necesita un código nuevo","About":"Acerca de","All apps":"Todas las apps","Apps":"Apps","Authenticating…":"Autenticando…","Automatic":"Automático","Back":"Atrás","Back online, tap to open":"De nuevo en línea, toca para abrir","Change TV: ":"Cambiar de TV: ","Check that it is on and on the same Wi-Fi. This page keeps looking.":"Comprueba que esté encendida y en la misma red Wi-Fi. Esta página sigue buscando.","Choose image…":"Elegir imagen…","Cinema":"Cine","Command failed":"Comando fallido","Connect your TV":"Conecta tu TV","Connected":"Conectado","Connecting…":"Conectando…","Continue watching":"Continuar viendo","Copied":"Copiado","Copy state":"Copiar estado","Day":"Día","Day/night":"Día/noche","Default wallpaper restored":"Fondo predeterminado restaurado","Disconnected, reconnecting…":"Desconectado, reconectando…","Enter the code shown on the TV.":"Escribe el código que muestra la TV.","Error: ":"Error: ","Image too large (max 15 MB)":"Imagen demasiado grande (máx. 15 MB)","Install skin (.zip)":"Instalar skin (.zip)","Installed: ":"Instalado: ","Look":"Aspecto","Looking for TVs with RAY…":"Buscando TVs con RAY…","Make sure the phone and the TV are on the same Wi-Fi network.":"Comprueba que el teléfono y la TV estén en la misma red Wi-Fi.","Missing pairing key (#k=…)":"Falta la clave de vinculación (#k=…)","Move your phone to point. Tap OK to select.":"Mueve el teléfono para apuntar. Toca OK para seleccionar.","Volume keys: down selects, up recenters.":"Teclas de volumen: bajar selecciona, subir recentra.","TV volume":"Volumen de la TV","Needs a new code":"Necesita un código nuevo","Network error":"Error de red","Next":"Siguiente","Night":"Noche","No apps yet":"Aún no hay apps","Not reachable":"No accesible","On TV":"En la TV","Open RAY on the TV, on the same Wi-Fi. It shows up here.":"Abre RAY en la TV, en la misma red Wi-Fi. Aparecerá aquí.","Open-Meteo (no key)":"Open-Meteo (sin clave)","Other TV":"Otra TV","Pairing key rejected":"Clave de vinculación rechazada","Play or pause":"Reproducir o pausar","Pointer":"Puntero","Pointer requires the RAY app.":"El puntero necesita la app RAY.","Pointer unavailable on this phone.":"Puntero no disponible en este teléfono.","Position":"Posición","Previous":"Anterior","Recent apps":"Apps recientes","Recenter":"Recentrar","Remote":"Mando","Reset":"Restablecer","Restore":"Restaurar","Retry":"Reintentar","Same as TV":"Como la TV","Saved":"Guardado","Scan QR":"Escanear QR","Scene":"Escena","Screen":"Pantalla","Screen light":"Luz de pantalla","Search":"Buscar","Search in ":"Buscar en ","Search on the TV":"Buscar en la TV","Sensitivity":"Sensibilidad","Settings":"Ajustes","Stop":"Detener","Suggested":"Sugerencias","Support RAY":"Apoyar RAY","TV not found":"TV no encontrada","TV panel: ":"Panel de la TV: ","TV wallpaper":"Fondo de la TV","Tap it and enter the code shown on the TV.":"Tócala y escribe el código que muestra la TV.","The TV cannot show the code. Scan the QR on the TV instead.":"La TV no puede mostrar el código. Escanea el QR de la TV.","The code expired. Choose the TV again.":"El código ha caducado. Elige la TV de nuevo.","Theme":"Tema","To control other apps, turn on RAY in Settings > Accessibility on the TV":"Para controlar otras apps, activa RAY en Ajustes > Accesibilidad de la TV","Too many tries. Choose the TV again.":"Demasiados intentos. Elige la TV de nuevo.","Unknown city or invalid key":"Ciudad desconocida o clave no válida","Wait a few seconds and try again.":"Espera unos segundos e inténtalo de nuevo.","Waiting for the TV…":"Esperando a la TV…","Wallpaper updated":"Fondo actualizado","Weather":"Tiempo","With Pointer on, volume down selects and volume up recenters. With Pointer off they change the TV volume.":"Con Puntero activado, bajar volumen selecciona y subir volumen recentra. Con Puntero desactivado cambian el volumen de la TV.","Wrong code. Try again.":"Código incorrecto. Inténtalo de nuevo.","last key ":"última tecla ","min left":"min restantes","off":"no","on":"sí"}};
 const IT=navigator.language.toLowerCase().startsWith('it'),uiLang=(navigator.language||'en').slice(0,2).toLowerCase();
 const tr=(en,i)=>IT&&i!==undefined?i:((I18N[uiLang]||{})[en]||en);
 const $=x=>document.querySelector(x),$$=x=>[...document.querySelectorAll(x)];
@@ -329,9 +353,9 @@ function fillSkins(t){const l=t&&t.skins||[],sig=JSON.stringify(l);if(sig===skin
 function setPalette(k){const st=document.documentElement.style,a=k&&/^#[0-9a-f]{6}$/i.test(k.accent||'')?k.accent:'';if(!a){st.removeProperty('--accent');return}let c=[16,8,0].map(x=>parseInt(a.slice(1),16)>>x&255);const lum=c=>(.299*c[0]+.587*c[1]+.114*c[2])/255;while(lum(c)<.55)c=c.map(x=>x+Math.ceil((255-x)*.15));st.setProperty('--accent','rgb('+c+')')}
 function remoteSkinOf(t){const r=t&&t.remoteSkin&&t.remoteSkin!=='match'?t.remoteSkin:(t&&t.skin)||'cinema';setPalette(skinList.find(x=>x.id===r));return r}
 (()=>{const status=$('#status'),key=new URLSearchParams(location.hash.slice(1)).get('k'),nativeMotion=navigator.userAgent.includes('RayApp/'),motionButton=$('#motionMode'),motionState=$('#motionState'),HOME='dev.raylauncher',it=IT;
-let wxId='',wxAsk=false,lastWx={},wxBusy=false,ws,authed=false,tries=0,timer,seq=0,motionEnabled=false,audioState,lastState={},shareUrl='',shareId='';
-const L={connected:tr('Connected','Connesso'),auth:tr('Authenticating…','Autenticazione…'),connecting:tr('Connecting…','Connessione…'),disconnected:tr('Disconnected · reconnecting','Disconnesso · riconnessione…'),missing:tr('Missing pairing key (#k=…)','Chiave di abbinamento assente (#k=…)'),rejected:tr('Pairing key rejected','Chiave di abbinamento non valida'),failed:tr('Command failed','Comando non riuscito'),
- a11y:tr('To control other apps, turn on RAY in Settings > Accessibility on the TV','Per comandare le altre app attiva RAY in Impostazioni > Accessibilità sulla TV'),point:tr('Move your phone to point. Tap OK to select.','Inclina il telefono per puntare. Tocca OK per selezionare.'),paused:tr('Pointer paused.','Puntatore in pausa.'),sensor:tr('Pointer unavailable on this phone.','Puntatore non disponibile su questo telefono.'),motionApp:tr('Pointer requires the RAY app.','Il puntatore richiede l’app RAY.')};
+let wxId='',wxAsk=false,lastWx={},wxBusy=false,ws,authed=false,tries=0,timer,seq=0,motionEnabled=false,audioState,volWant=0,volUntil=0,lastState={},shareUrl='',shareSent='',shareId='';
+const L={connected:tr('Connected','Connesso'),auth:tr('Authenticating…','Autenticazione…'),connecting:tr('Connecting…','Connessione…'),disconnected:tr('Disconnected, reconnecting…','Disconnesso, riconnessione…'),missing:tr('Missing pairing key (#k=…)','Chiave di abbinamento assente (#k=…)'),rejected:tr('Pairing key rejected','Chiave di abbinamento non valida'),failed:tr('Command failed','Comando non riuscito'),
+ a11y:tr('To control other apps, turn on RAY in Settings > Accessibility on the TV','Per comandare le altre app attiva RAY in Impostazioni > Accessibilità sulla TV'),point:tr('Move your phone to point. Tap OK to select.','Inclina il telefono per puntare. Tocca OK per selezionare.')+'\n'+tr('Volume keys: down selects, up recenters.','Tasti volume: giù seleziona, su ricentra.'),sensor:tr('Pointer unavailable on this phone.','Puntatore non disponibile su questo telefono.'),motionApp:tr('Pointer requires the RAY app.','Il puntatore richiede l’app RAY.')};
 const tvUrl=u=>u+(u.includes('?')?'&':'?')+'k='+encodeURIComponent(key||'');
 
 /* tabs; Settings is a list and one level of pages */
@@ -339,14 +363,16 @@ function tab(id){document.body.dataset.tab=id;$$('.panel').forEach(p=>p.classLis
 $$('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 function page(id){$('#sList').hidden=!!id;$('#sHead').hidden=!id;$$('[data-page]').forEach(p=>p.hidden=p.dataset.page!==id);if(id){$('#sTitle').textContent=$(`[data-open=${id}] span`).textContent;$('#sBack').focus()}scrollTo(0,0)}
 $$('[data-open]').forEach(b=>b.onclick=()=>page(b.dataset.open));$('#sBack').onclick=()=>page('');
-window.RayBack=()=>{if(!$('#sHead').hidden){page('');return true}if(document.body.dataset.tab!=='remote'){tab('remote');return true}return false};
+window.RayBack=()=>{if(drawer.open){drawer.close();return true}if(!$('#sHead').hidden){page('');return true}if(document.body.dataset.tab!=='remote'){tab('remote');return true}return false};
 $('#tvBtn').onclick=()=>{location.href=nativeMotion?'ray-app://devices/select':'/#k='+encodeURIComponent(key||'')};
 
 /* motion (native app only) */
-function setMotion(on){motionEnabled=!!on;motionButton.setAttribute('aria-pressed',String(motionEnabled));motionButton.textContent=tr('Pointer · ','Puntatore · ')+(motionEnabled?tr('On','Attivo'):tr('Off','Spento'));motionState.hidden=false;motionState.textContent=motionEnabled?L.point:L.paused;recenterButton.style.display=motionEnabled?'':'none';if(!motionEnabled)send('remote.pointer',{visible:false})}
-window.RayNativeMotionEnabled=(enabled,available)=>{if(!available){setMotion(false);motionButton.disabled=true;motionState.textContent=L.sensor;return}motionButton.disabled=false;setMotion(enabled)};
+function setMotion(on){motionEnabled=!!on;motionButton.setAttribute('aria-pressed',String(motionEnabled));motionButton.textContent=motionEnabled?tr('Pointer on','Puntatore attivo'):tr('Pointer off','Puntatore spento');motionState.hidden=!motionEnabled;motionState.textContent=L.point;recenterButton.style.display=motionEnabled?'':'none';if(!motionEnabled)send('remote.pointer',{visible:false})}
+let setSens;{const r=$('#sens'),show=()=>$('#sensValue').textContent=r.value+'%';let t;r.oninput=()=>{show();clearTimeout(t);t=setTimeout(()=>{location.href='ray-app://settings/motion/'+r.value},80)};
+ setSens=v=>{$('#motionSettings').hidden=true;$('#sensL').hidden=r.hidden=false;if(document.activeElement!==r)r.value=v;show()}} // an older app sends no value: its own dialog stays
+window.RayNativeMotionEnabled=(enabled,available,sens)=>{if(sens)setSens(sens);if(!available){setMotion(false);motionButton.disabled=true;motionState.hidden=false;motionState.textContent=L.sensor;return}motionButton.disabled=false;setMotion(enabled)};
 const motionAction=a=>location.href='ray-app://motion/'+a;
-motionButton.onclick=()=>{const start=!motionEnabled;setMotion(start);motionAction(start?'start':'stop')};
+motionButton.onclick=()=>{const start=!motionEnabled;setMotion(start);window.RayNativeRecenter();motionAction(start?'start':'stop')};
 $('#motionSettings').onclick=()=>location.href='ray-app://settings/motion';
 window.RayNativeDelta=(dx,dy)=>{if(nativeMotion&&motionEnabled&&Number.isFinite(dx)&&Number.isFinite(dy))send('remote.delta',{dx,dy})};
 window.RayNativeSelect=()=>{if(nativeMotion&&motionEnabled)send('remote.key',{key:'OK'})};
@@ -356,55 +382,69 @@ if(nativeMotion)setMotion(false);else{motionState.hidden=false;motionState.textC
 if(nativeMotion)document.documentElement.classList.add('native-motion');else{const g=$('#getApk');g.hidden=false;if(it){g.firstElementChild.textContent='Scarica l’app Android';g.firstElementChild.nextSibling.textContent=' e '}}
 
 /* socket */
-function lost(w){clearInterval(w.pinger);authed=false;status.textContent=L.disconnected;clearTimeout(timer);timer=setTimeout(connect,Math.min(1000*2**tries++,15000))}
+function lost(w){clearInterval(w.pinger);authed=false;if(shareId){shareUrl=shareSent;shareId=''}status.textContent=L.disconnected;clearTimeout(timer);timer=setTimeout(connect,Math.min(1000*2**tries++,15000))}
 function connect(){if(!key){status.textContent=L.missing;return}
- ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
- ws.onopen=()=>{tries=0;clearInterval(ws.pinger);ws.last=Date.now();ws.pinger=setInterval(()=>{if(Date.now()-ws.last>12000){const w=ws;w.onclose=w.onerror=w.onmessage=null;w.close();lost(w);return}if(ws.readyState===1)ws.send('{"type":"ping"}')},5000);status.textContent=L.auth;ws.send(JSON.stringify({type:'auth',key,client:{name:'Browser',version:1}}))};
- ws.onclose=()=>lost(ws);
- ws.onerror=()=>ws.close();
- ws.onmessage=e=>{ws.last=Date.now();let m;try{m=JSON.parse(e.data)}catch(_){return}
+ const w=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
+ w.onopen=()=>{if(w!==ws){w.close();return}tries=0;clearInterval(w.pinger);w.last=Date.now();w.pinger=setInterval(()=>{if(Date.now()-w.last>12000){w.onclose=w.onerror=w.onmessage=null;w.close();lost(w);return}if(w.readyState===1)w.send('{"type":"ping"}')},5000);status.textContent=L.auth;w.send(JSON.stringify({type:'auth',key,client:{name:'Browser',version:1}}))};
+ w.onclose=()=>{if(w===ws)lost(w);else clearInterval(w.pinger)};
+ w.onerror=()=>w.close();
+ w.onmessage=e=>{if(w!==ws)return;w.last=Date.now();let m;try{m=JSON.parse(e.data)}catch(_){return}
   if(m.type==='auth.ok'){authed=true;status.textContent=L.connected;flushShare();return}
   if(m.type==='auth.error'){status.textContent=L.rejected;ws.close();if(nativeMotion)location.href='raylauncher-app://rejected';return}
   if(m.type==='state.snapshot')paint(m.payload)
   if(m.type==='ack'){
    if(m.id===wxId){wxBusy=false;$('#wxSave').disabled=false;$('#wxMsg').textContent=m.ok?tr('Saved','Salvato'):tr('Unknown city or invalid key','Città sconosciuta o chiave non valida')}
    else if(m.id===shareId&&shareId){shareId='';if(nativeMotion)location.href='ray-app://share/'+(m.ok?'ok':'fail')}
-   else if(!m.ok)status.textContent=m.error==='accessibility'?L.a11y:L.failed}}}
+   else if(!m.ok)status.textContent=m.error==='accessibility'?L.a11y:L.failed;
+   else if(status.textContent===L.failed||status.textContent===L.a11y)status.textContent=L.connected}}}
 function send(type,payload={}){if(ws&&ws.readyState===1)ws.send(JSON.stringify({type,id:String(++seq),payload}))}
 /* a link shared to the phone app: sent once the page is signed in */
-function flushShare(){if(!authed||!shareUrl)return;send('url.open',{url:shareUrl});shareId=String(seq);shareUrl=''}
-window.RayShare=u=>{shareUrl=String(u);flushShare();if(shareUrl)setTimeout(()=>{if(shareUrl){shareUrl='';if(nativeMotion)location.href='ray-app://share/down'}},6000)};
+function flushShare(){if(!authed||!shareUrl)return;send('url.open',{url:shareUrl});shareId=String(seq);shareSent=shareUrl;shareUrl=''}
+window.RayShare=u=>{shareUrl=String(u);flushShare();setTimeout(()=>{if(shareUrl||shareId){shareUrl=shareId='';if(nativeMotion)location.href='ray-app://share/down'}},6000)};
 
 /* On TV: playing, an app open, or the TV home */
 const fmt=ms=>{ms=Math.max(0,ms|0);const t=Math.floor(ms/1000),h=Math.floor(t/3600),m=Math.floor(t/60)%60,x=String(t%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+x:m+':'+x};
-let nowState=null,nowAt=0,seeking=false,showAll=false;const memo={};
+let nowState=null,nowAt=0,seeking=false;const memo={};
 const once=(id,sig,fn)=>{if(memo[id]===sig)return;memo[id]=sig;fn()};
 const nowPos=()=>{if(!nowState)return 0;let p=nowState.position||0;if(nowState.playing)p+=(Date.now()-nowAt)*(nowState.speed||1);return nowState.duration>0?Math.min(p,nowState.duration):p};
 function tickNow(){if(!nowState||$('#tvPlay').hidden)return;const p=nowPos(),d=nowState.duration||0;$('#tvPos').textContent=fmt(p);$('#tvDur').textContent=fmt(d);if(!seeking)$('#tvSeek').value=d>0?Math.round(p/d*1000):0}
 setInterval(tickNow,1000);
 /* app icon: the first letter shows until (or unless) the TV sends the icon */
-function fillIcon(node,pkg,name){const go=f=>node.id?once(node.id,pkg+name,f):f();go(()=>{node.replaceChildren(String.fromCodePoint((name||'?').codePointAt(0)).toUpperCase());if(pkg){const i=new Image();i.alt='';i.onerror=()=>i.remove();i.src=tvUrl('/app-icon?p='+encodeURIComponent(pkg));node.append(i)}})}
-function tile(title,sub,art,fn,prog,icon){const b=el('button','tile'),p=el('span','pic');b.type='button';
- if(icon){const ic=el('span','ic');fillIcon(ic,icon[0],icon[1]);p.append(ic)}else if(art){const i=new Image();i.alt='';i.loading='lazy';i.src=art;i.onerror=()=>i.remove();p.append(i)}
+function fillIcon(node,pkg,name){const go=f=>node.id?once(node.id,pkg+name,f):f();go(()=>{node.classList.remove('img');node.replaceChildren(String.fromCodePoint((name||'?').codePointAt(0)).toUpperCase());if(pkg){const i=new Image();i.alt='';i.loading='lazy';i.onload=()=>{if(i.parentNode===node){node.replaceChildren(i);node.classList.add('img')}};i.onerror=()=>i.remove();i.src=tvUrl('/app-icon?p='+encodeURIComponent(pkg));node.append(i)}})}
+function tile(title,sub,art,fn,prog){const b=el('button','tile'),p=el('span','pic');b.type='button';
+ if(art){const i=new Image();i.alt='';i.loading='lazy';i.src=art;i.onerror=()=>i.remove();p.append(i)}
  if(prog>0)p.append(Object.assign(el('span','prog'),{style:'width:'+Math.round(prog*100)+'%'}));
  b.append(p,el('b','',title));if(sub)b.append(el('small','',sub));b.onclick=fn;return b}
-const appTile=(pkg,name)=>tile(name,'',null,()=>send('app.launch',{package:pkg}),0,[pkg,name]);
+const appTile=(pkg,name)=>{const b=el('button','tile app'),ic=el('span','ic');b.type='button';fillIcon(ic,pkg,name);b.append(ic,el('b','',name));b.onclick=()=>{if(!authed)return;send('app.launch',{package:pkg});drawer.close();opening(name,pkg)};return b};
+/* what was just tapped, until the TV shows it or refuses */
+let openText='',openPkg='',openTimer;
+function opening(name,pkg){openText=tr('Opening ','Apro ')+name+'…';openPkg=pkg;status.textContent=openText;clearTimeout(openTimer);openTimer=setTimeout(opened,8000)}
+function opened(){openPkg='';if(status.textContent===openText)status.textContent=L.connected}
+
+/* all apps: tiles are rebuilt only when the list itself changes; the filter just hides them */
+const drawer=$('#drawer'),dq=$('#dq'),dGrid=$('#dGrid'),dNone=el('p','empty'),fold=x=>x.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
+function paintApps(list){const l=list.map(a=>[a.name||a.package,a.package]).sort((a,b)=>a[0].localeCompare(b[0],undefined,{sensitivity:'base',numeric:true})||(a[1]<b[1]?-1:1));once('all',JSON.stringify(l),()=>{dGrid.replaceChildren(...l.map(a=>appTile(a[1],a[0])),dNone);filterApps()})}
+function filterApps(){const q=fold(dq.value),t=[...dGrid.querySelectorAll('.app')];t.forEach(b=>b.hidden=!fold(b.lastChild.textContent).includes(q));dNone.hidden=t.some(b=>!b.hidden);dNone.textContent=t.length?tr('No app matches ','Nessuna app corrisponde a ')+'“'+dq.value.trim()+'”':tr('No apps yet','Nessuna app')}
+dq.placeholder=tr('Filter apps','Filtra le app');dq.setAttribute('aria-label',dq.placeholder);
+dq.oninput=()=>{filterApps();dGrid.scrollTop=0};dq.onkeydown=e=>{if(e.key==='Enter')dq.blur()};
+dGrid.addEventListener('touchmove',()=>dq.blur(),{passive:true}); // scrolling puts the keyboard away
+$('#appsBtn').onclick=()=>{dq.value='';filterApps();drawer.showModal();dGrid.scrollTop=0;$('#dTitle').focus()};$('#dClose').onclick=()=>drawer.close();
 const art=u=>u?(u.startsWith('/')?tvUrl(u):u):'';
 const sub=o=>[o.sub,o.minutes>0?o.minutes+' '+tr('min left','min rimasti'):''].filter(Boolean).join(', ');
 function paintTv(s){
  const m=s.media||{},fg=s.foregroundPackage||'',other=fg&&fg!==HOME,mode=other?(m.session?'play':'app'):'home',name=m.app||fg;
- $('#tvEmpty').hidden=true;$('#tvSearchW').hidden=false;$('#tvApp').hidden=mode==='home';$('#tvHome').hidden=mode!=='home';
+ $('#tvEmpty').hidden=true;$('#tvTools').hidden=false;$('#tvApp').hidden=mode==='home';
+ $('#tvQuery').placeholder=other&&m.searchable?tr('Search in ','Cerca in ')+name:tr('Search on the TV','Cerca sulla TV');
+ paintApps(s.apps||[]);if(openPkg&&openPkg===fg)opened();
+ const feed=Array.isArray(s.home)?s.home:(s.apps||[]).slice(0,12).map(a=>({k:'app',package:a.package,name:a.name})),watch=mode==='home'?feed.filter(o=>o.k==='watch'):[],apps=feed.filter(o=>o.k!=='watch'&&o.package!==fg);
+ once('feed',JSON.stringify(watch),()=>$('#tvFeed').replaceChildren(...watch.map(o=>tile(o.title,sub({sub:o.name,minutes:o.minutes}),tvUrl('/watch-art?i='+o.index),()=>{send('watch.open',{index:o.index,title:o.title});opening(o.title,o.package)},o.progress))));
+ once('apps',JSON.stringify(apps),()=>$('#tvApps').replaceChildren(...apps.map(o=>appTile(o.package,o.name||o.package))));
+ $('#tvFeedW').hidden=!watch.length;$('#tvAppsW').hidden=!apps.length;
  if(mode==='home'){
-  const feed=Array.isArray(s.home)?s.home:(s.apps||[]).slice(0,12).map(a=>({k:'app',package:a.package,name:a.name})),watch=feed.filter(o=>o.k==='watch'),apps=feed.filter(o=>o.k!=='watch');
-  once('feed',JSON.stringify(watch),()=>$('#tvFeed').replaceChildren(...watch.map(o=>tile(o.title,sub({sub:o.name,minutes:o.minutes}),tvUrl('/watch-art?i='+o.index),()=>send('watch.open',{index:o.index,title:o.title}),o.progress))));
-  once('apps',JSON.stringify(apps),()=>$('#tvApps').replaceChildren(...apps.map(o=>appTile(o.package,o.name||o.package))));
-  $('#tvFeedW').hidden=!watch.length;$('#tvAppsW').hidden=!apps.length;
-  once('all',JSON.stringify(s.apps||[]),()=>$('#allGrid').replaceChildren(...(s.apps||[]).map(a=>appTile(a.package,a.name||a.package))));
-  $('#allGrid').hidden=!showAll;$('#moreApps').setAttribute('aria-expanded',String(showAll));$('#moreApps').hidden=!(s.apps||[]).length;
   $('#tvEmpty').hidden=!!(feed.length||(s.apps||[]).length);if(!$('#tvEmpty').hidden)$('#tvEmpty').textContent=tr('No apps yet','Nessuna app');
-  $('#tvQuery').placeholder='';nowState=null;return}
+  nowState=null;return}
  const play=mode==='play';
- $('#tvPlay').hidden=!play;$('#tvAppHero').hidden=play;$('#tvShort').hidden=play;
+ $('#tvPlay').hidden=!play;$('#tvShort').hidden=play;
  nowState=play?m:null;nowAt=Date.now();
  if(play){
   $('#tvTitle').textContent=m.title||name;$('#tvSub').textContent=(m.subtitle?m.subtitle:name);
@@ -413,15 +453,10 @@ function paintTv(s){
   $('[data-mc=next]').hidden=!m.canNext;$('[data-mc=previous]').hidden=!m.canPrevious;$('.ctl2').hidden=!(m.canNext||m.canPrevious);$('#tvSeek').disabled=!m.canSeek;
   tickNow()}
  else{fillIcon($('#tvAppIc'),fg,name);$('#tvAppName').textContent=name}
- $('#tvKbd').hidden=!m.searchable;$('#tvQuery').placeholder=m.searchable?tr('Search in ','Cerca in ')+name:'';
  /* this app's own lists: its Watch Next (continue) and its preview programs (suggested); none published, none shown */
  for(const [list,box,wrap] of [[m.continue||[],'#tvContL','#tvCont'],[m.suggestions||[],'#tvSuggL','#tvSugg']]){
   $(wrap).hidden=!list.length;
-  once(box+fg,JSON.stringify(list),()=>$(box).replaceChildren(...list.map(x=>tile(x.title,sub(x),art(x.art),()=>send('media.open',{id:x.id}),x.progress))))}
- if(!play){const rec=(s.home||[]).filter(o=>o.k==='app'&&o.package!==fg).slice(0,8);$('#tvRecentW').hidden=!rec.length;
-  once('rec'+fg,JSON.stringify(rec),()=>$('#tvRecent').replaceChildren(...rec.map(o=>{const b=el('button','btn'),ic=el('span','ic');b.type='button';fillIcon(ic,o.package,o.name);b.append(ic,el('span','',o.name));b.onclick=()=>send('app.launch',{package:o.package});return b})))}}
-$('#moreApps').onclick=()=>{showAll=!showAll;$('#allGrid').hidden=!showAll;$('#moreApps').setAttribute('aria-expanded',String(showAll))};
-$('#tvKbd').onclick=()=>{$('#tvQuery').focus();$('#tvQuery').scrollIntoView({block:'center'})};
+  once(box+fg,JSON.stringify(list),()=>$(box).replaceChildren(...list.map(x=>tile(x.title,sub(x),art(x.art),()=>send('media.open',{id:x.id}),x.progress))))}}
 $('#tvSearch').onsubmit=e=>{e.preventDefault();const q=$('#tvQuery').value.trim();if(q){send('media.search',{query:q});$('#tvQuery').blur();tab('remote')}};
 $('#voice').onclick=()=>{tab('tv');$('#tvQuery').focus()};
 $$('[data-mc]').forEach(b=>b.onclick=()=>{const a=b.dataset.mc;if(a==='back')send('media.control',{action:'seek',ms:-10000});else if(a==='forward')send('media.control',{action:'seek',ms:10000});else send('media.control',{action:a})});
@@ -436,7 +471,7 @@ function paint(s={}){
  $('#tvName').textContent=((s.manufacturer||'')+' '+(s.device||'')).trim()||tr('TV','TV');$('#tvBtn').setAttribute('aria-label',tr('Change TV: ','Cambia TV: ')+$('#tvName').textContent);
  if(s.version)$('#ver').textContent=s.version;
  if(s.filter&&!$('[data-page=screen]').contains(document.activeElement)){const f=s.filter;$('#light').value=f.bright||100;$('#warm').value=f.red||0;if(f.temp)$('#ctemp').value=f.temp;filterOn=f.on!==false;paintFilter()}
- if(s.audio){audioState=s.audio;const vol=s.audio.volume;if(vol&&typeof vol==='object'){const level=Number(vol.level);$('#volumeValue').textContent=Number.isFinite(level)?level:'—'}else if(Number.isFinite(vol)){audioState={...s.audio,volume:{level:vol,min:0,max:100}};$('#volumeValue').textContent=vol}}
+ if(s.audio){audioState=s.audio;const vol=s.audio.volume;if(vol&&typeof vol==='object'&&Date.now()<volUntil)vol.level=volWant;/* answers to earlier steps still arriving */if(vol&&typeof vol==='object'){const level=Number(vol.level);$('#volumeValue').textContent=Number.isFinite(level)?level:'—'}else if(Number.isFinite(vol)){audioState={...s.audio,volume:{level:vol,min:0,max:100}};$('#volumeValue').textContent=vol}}
  const dn=$('#dayNight');if(document.activeElement!==dn&&s.theme&&s.theme.daynight)dn.value=s.theme.daynight;
  $('#lookSet').disabled=!(s.capabilities?.theme??!!s.theme);
  if(s.theme){fillSkins(s.theme);if(document.activeElement!==$('#themeSkin'))$('#themeSkin').value=s.theme.skin||'cinema';if(document.activeElement!==$('#remoteSkin'))$('#remoteSkin').value=s.theme.remoteSkin||'match';const r=remoteSkinOf(s.theme),root=document.documentElement.classList;root.toggle('cube',r==='cinema');root.toggle('day',s.theme.isDay===true)}
@@ -459,7 +494,11 @@ $$('[data-action=back]').forEach(b=>b.onclick=()=>send('remote.key',{key:'BACK'}
 $$('[data-action=home]').forEach(b=>b.onclick=()=>send('launcher.home'));
 $('#remote [data-action=menu]').onclick=()=>send('remote.key',{key:'MENU'});
 $$('[data-media]').forEach(b=>b.onclick=()=>send('remote.key',{key:b.dataset.media}));
-$$('[data-volume]').forEach(b=>b.onclick=()=>{const v=audioState?.volume;if(!v||typeof v!=='object')return;const next=Math.max(Number(v.min)||0,Math.min(Number(v.max)||100,(Number(v.level)||0)+Number(b.dataset.volume)));send('audio.set',{volume:next});v.level=next;$('#volumeValue').textContent=next});
+function volume(step){const v=audioState?.volume;if(!v||typeof v!=='object')return null;const next=Math.max(Number(v.min)||0,Math.min(Number(v.max)||100,(Number(v.level)||0)+step));send('audio.set',{volume:next});v.level=volWant=next;volUntil=Date.now()+700;$('#volumeValue').textContent=next;return v}
+$$('[data-volume]').forEach(b=>b.onclick=()=>volume(Number(b.dataset.volume)));
+/* the phone's volume keys: the level shows on every tab, over the app drawer too (popover = top layer) */
+{const p=$('#volPill');let t;const show=on=>{p.hidden=!on;if(p.showPopover&&p.matches(':popover-open')!==on)on?p.showPopover():p.hidePopover()};
+ window.RayNativeVolume=step=>{if(!authed)return;const v=volume(step);if(!v)return;p.textContent=tr('TV volume','Volume TV')+' '+v.level+' / '+(Number(v.max)||100);show(false);show(true);clearTimeout(t);t=setTimeout(()=>show(false),1500)}}
 $$('[data-scene]').forEach(b=>b.onclick=()=>send('scene.apply',{scene:b.dataset.scene}));
 // the test card under the filter: the same overlay the TV draws (DimService.overlayColor), held = without it
 function kelvin(k){const t=k/100,c=v=>Math.max(0,Math.min(255,Math.round(v)));return[t<=66?255:c(329.698727446*Math.pow(t-60,-0.1332047592)),c(t<=66?99.4708025861*Math.log(t)-161.1195681661:288.1221695283*Math.pow(t-60,-0.0755148492)),t>=66?255:t<=19?0:c(138.5177312231*Math.log(t-10)-305.0447927307)]}
@@ -486,13 +525,18 @@ addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea,[conte
 /* connection state: the dot on the TV button, the dimmed tabs and the "TV not found" card all follow the status line */
 status.textContent=L.connecting;
 {const off=$('#offline'),retry=$('#retry');$('#offTitle').textContent=tr('TV not found','TV non trovata');$('#offSub').textContent=tr('Make sure the phone and the TV are on the same Wi-Fi network.','Controlla che il telefono e la TV siano sulla stessa rete Wi-Fi.');retry.textContent=tr('Retry','Riprova');
- const setConn=()=>{const t=status.textContent,c=t===L.connected?'ok':(t===L.auth||t===L.connecting)?'wait':t===L.failed?(document.body.dataset.conn||'ok'):'down';document.body.dataset.conn=c;off.hidden=c!=='down'};
+ let told=false; // the app takes the volume keys only while this page can use them
+ let loaded=document.readyState==='complete'; // a link followed earlier would stop the page's own loading
+ const tell=on=>{if(loaded&&nativeMotion&&key&&on!==told){told=on;location.href='ray-app://motion/'+(on?'online':'offline')}};
+ addEventListener('load',()=>setTimeout(()=>{loaded=true;setConn()}));
+ const setConn=()=>{const t=status.textContent,c=t===L.connected?'ok':(t===L.auth||t===L.connecting)?'wait':t===L.failed||t===L.a11y||t===openText?'ok':'down';document.body.dataset.conn=c;off.hidden=c!=='down';status.classList.toggle('quiet',t===L.connected);status.classList.toggle('err',t===L.failed||t===L.a11y);$('#dMsg').textContent=c==='ok'?'':t;tell(c==='ok')};
  new MutationObserver(setConn).observe(status,{childList:true,characterData:true,subtree:true});setConn();
  retry.onclick=()=>{clearTimeout(timer);tries=0;status.textContent=L.connecting;connect()};
  document.addEventListener('pointerdown',e=>{if(navigator.vibrate&&e.target.closest('button:not(:disabled)'))navigator.vibrate(8)})}
 connect();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&key&&ws.readyState===3){clearTimeout(timer);tries=0;connect()}});
 /* RAY app, #local=key of this phone: the connect screen. Saved TVs and TVs found on the network; a TV is paired with the code it shows. */
-  if(!key&&nativeMotion){const h=new URLSearchParams(location.hash.slice(1)),loc=h.get('local')||'',rej=h.get('rejected')||'',q=x=>document.querySelector(x),title=q('#cTitle'),sub=q('#cSub'),err=q('#cErr'),cd=q('#cDown'),list=q('#cList'),form=q('#cPin'),pins=[...form.querySelectorAll('input')],H={headers:{'X-Key':loc}},get=u=>fetch(u,H).then(r=>r.json()),api=(op,o)=>fetch('/api/devices',{method:'POST',headers:H.headers,body:JSON.stringify({op,...o})}).then(r=>r.json()),nm=d=>d.name||d.host,go=x=>location.href='raylauncher-app://'+x,nf=tr('TV not found','TV non trovata');
+  if(!key&&nativeMotion){addEventListener('hashchange',()=>location.reload());const h=new URLSearchParams(location.hash.slice(1)),loc=h.get('local')||'',rej=h.get('rejected')||'',q=x=>document.querySelector(x),title=q('#cTitle'),sub=q('#cSub'),err=q('#cErr'),cd=q('#cDown'),list=q('#cList'),form=q('#cPin'),pins=[...form.querySelectorAll('input')],H={headers:{'X-Key':loc}},get=u=>fetch(u,H).then(r=>r.json()),api=(op,o)=>fetch('/api/devices',{method:'POST',headers:H.headers,body:JSON.stringify({op,...o})}).then(r=>r.json()),nm=d=>d.name||d.host,go=x=>location.href='raylauncher-app://'+x,nf=tr('TV not found','TV non trovata');
    let gone=h.get('down')||'',saved=[],found=[],pick=null,up=false,busy=false,last='';
    document.body.classList.add('connect');q('#connect').hidden=false;
    const head=()=>{const d=saved.find(x=>x.id===(gone||rej));cd.hidden=!(gone&&d&&!pick&&!up);
@@ -502,7 +546,7 @@ connect();
     else{title.textContent=tr('Connect your TV','Collega la tua TV');sub.textContent=tr('Open RAY on the TV, on the same Wi-Fi. It shows up here.','Apri RAY sulla TV, sulla stessa rete Wi-Fi. Comparirà qui.')}};
    const draw=()=>{head();const rows=[...saved.map(d=>[d,1]),...found.map(d=>[d,0])];
     list.replaceChildren(...(rows.length?rows.map(([d,s])=>{const b=document.createElement('button'),n=document.createElement('span'),t=document.createElement('small');b.type='button';n.textContent=nm(d);
-     t.textContent=!s?'':d.id===rej?tr('Needs a new code','Serve un nuovo codice'):d.id===gone?(up?tr('Back online · tap to open','Di nuovo online · tocca per aprire'):tr('Not reachable','Non raggiungibile')):tr('Saved','Salvato');
+     t.textContent=!s?'':d.id===rej?tr('Needs a new code','Serve un nuovo codice'):d.id===gone?(up?tr('Back online, tap to open','Di nuovo online, tocca per aprire'):tr('Not reachable','Non raggiungibile')):tr('Saved','Salvato');
      b.classList.toggle('down',d.id===gone&&!up);b.append(n,t);b.onclick=()=>s&&d.id!==rej?go('open/'+d.id):start(d);return b}):[Object.assign(document.createElement('p'),{textContent:tr('Looking for TVs with RAY…','Ricerca TV con RAY…')})]))};
    const paint=()=>{const sg=JSON.stringify([saved,found,up,gone]);if(sg!==last&&!pick){last=sg;draw()}};
    const show=d=>{pick=d;last='';list.hidden=!!d;form.hidden=!d;q('#cFoot').hidden=!!d;err.textContent='';if(d){head();pins.forEach(x=>x.value='');pins[0].focus()}else paint()};
@@ -516,6 +560,6 @@ connect();
    q('#cRetry').textContent=tr('Retry','Riprova');q('#cOther').textContent=tr('Other TV','Altra TV');q('#cBack').textContent=tr('Back','Indietro');q('#cScan').textContent=tr('Scan QR','Scansiona QR');
    q('#cRetry').onclick=()=>go('open/'+gone);q('#cOther').onclick=()=>{gone='';last='';paint()};q('#cBack').onclick=()=>show(null);q('#cScan').onclick=()=>go('scan');form.onsubmit=e=>e.preventDefault();
    window.RayBack=()=>{if(!pick)return false;show(null);return true};
-   const poll=()=>Promise.all([get('/api/devices'),get('/api/discovered')]).then(([s,f])=>{saved=s;found=f;paint();return gone?fetch('/d/'+encodeURIComponent(gone)+'/api/info',H).then(r=>r.ok,()=>false):false}).then(u=>{up=u;paint();if(u&&gone&&!pick)go('open/'+gone)}).catch(()=>{}).finally(()=>setTimeout(poll,2500));poll()}
+   const poll=()=>Promise.all([get('/api/devices'),get('/api/discovered')]).then(([s,f])=>{saved=s;found=f;paint();return gone?fetch('/d/'+encodeURIComponent(gone)+'/api/info',H).then(r=>r.ok||r.status===403,()=>false):false}).then(u=>{up=u;paint();if(u&&gone&&!pick)go('open/'+gone)}).catch(()=>{}).finally(()=>setTimeout(poll,2500));poll()}
 })();
 </script></html>

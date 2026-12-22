@@ -21,39 +21,38 @@ import javax.microedition.khronos.opengles.GL10;
 
 /**
  * Synthwave background in plain GLES 2.0,
- * tuned for weak TV boxes: half-res surface, 30 fps cap, ~1700 line vertices.
- * Sun/moon sits right of centre so the left side stays calm for text.
+ * tuned for TV boxes: half-res surface, 30 fps cap, ~7000 line vertices in static buffers.
+ * Sun and vanishing point sit right of centre so the left side stays calm for text.
  */
 final class RaySynthScene extends GLSurfaceView {
     private static final String TAG = "RaySynthScene";
 
 
     private static final float HORIZON = -0.1f;   // horizon height in NDC
-    private static final float SUN_X = 0.32f;     // ~66% of the screen width
+    private static final float SUN_X = 0.32f;     // ~66% of the screen width, the road leads there
     private static final float SUN_R = 0.27f;     // radius in NDC-y units
     private static final float EYE = 3.2f;
     private static final float SPEED = 9f;        // world units/s toward camera
     private static final float TILE = 80f, WIDTH = 48f, GAP = 12f, RECYCLE = 50f;
-    private static final int SEGX = 5, SEGZ = 8, CHUNKS = 3;
-    private static final float GRID_SP = 6f, GRID_Z = 120f, GRID_X = 60f, GRID_XSP = 6f;
+    private static final int SEGX = 12, SEGZ = 16, CHUNKS = 3;
+    private static final float GRID_SP = 3f, GRID_Z = 120f, GRID_X = 90f, GRID_XSP = 3f;
     private static final int STARS = 200;
     private static final long FRAME_NS = 33000000L;
     private static final float TWO_PI = (float) (Math.PI * 2);
 
-    private final float[] cSkyTop, cSkyHor, cSunTop, cSunBot, cMtn, cGrid;
-    private final boolean day;
+    private final float[] cSkyTop, cSkyHor, cSunTop, cSunMid, cSunBot, cMtn, cGrid;
     private final float sunR, gap, hscale;
     private volatile boolean still;
 
     RaySynthScene(Context c, boolean day) {
         super(c);
-        this.day = day;
-        cSkyTop = rgb(day ? 0x1C0E30 : 0x070A1C);
-        cSkyHor = rgb(day ? 0x7A2A3E : 0x1A1440);
-        cSunTop = rgb(day ? 0xFFC46A : 0xE8ECF8);
-        cSunBot = rgb(day ? 0xEC3E3A : 0x9FB4E0);
-        cMtn = rgb(day ? 0xFF8A5A : 0x00CDFE);
-        cGrid = rgb(day ? 0xFF6A4A : 0xFF70CE);
+        cSkyTop = rgb(day ? 0x140A20 : 0x04040C);
+        cSkyHor = rgb(day ? 0x4A1C30 : 0x2F1C34);
+        cSunTop = rgb(day ? 0xFFD27A : 0x18F0FF);
+        cSunMid = rgb(day ? 0xFFA060 : 0xE0D0FF);
+        cSunBot = rgb(day ? 0xFF4A5C : 0xFF86E0);
+        cMtn = rgb(day ? 0xFFB054 : 0x00CDFE);
+        cGrid = rgb(day ? 0xEC3E5A : 0xFF70CE);
         sunR = SUN_R;
         gap = GAP;
         hscale = 1f;
@@ -109,15 +108,10 @@ final class RaySynthScene extends GLSurfaceView {
                 + "void main(){ float t=clamp((vUv.y-uH)/(1.0-uH),0.0,1.0);"
                 + " gl_FragColor=vec4(mix(uHor,uTop,sqrt(t)),1.0); }";
         static final String SUN_FS = "precision mediump float; varying vec2 vUv;"
-                + "uniform vec3 uTop; uniform vec3 uBot; uniform float uMoon;"
-                + "float cr(vec2 c,float r){ return 1.0-smoothstep(r*0.5,r,length(vUv-c)); }"
+                + "uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uBot;"
                 + "void main(){ float a=1.0-smoothstep(0.95,1.0,length(vUv)); float y=vUv.y*0.5+0.5;"
-                + " vec3 col=mix(uBot,uTop,y);"
-                + " if(uMoon>0.5){"
-                + "  float k=cr(vec2(-0.35,0.30),0.24)+cr(vec2(0.30,0.45),0.17)+cr(vec2(0.10,-0.25),0.28)"
-                + "   +cr(vec2(-0.45,-0.35),0.15)+cr(vec2(0.55,-0.20),0.14)+cr(vec2(-0.05,0.72),0.12);"
-                + "  col*=1.0-0.24*clamp(k,0.0,1.0);"
-                + " } else if(y<0.5){ float fill=mix(0.8,0.42,(0.5-y)*2.0);"
+                + " vec3 col=y>0.5?mix(uMid,uTop,(y-0.5)*2.0):mix(uBot,uMid,y*2.0);"
+                + " if(y<0.5){ float fill=mix(0.8,0.42,(0.5-y)*2.0);"
                 + "  a*=1.0-smoothstep(fill,fill+0.06,fract(y*7.0)); }"
                 + " gl_FragColor=vec4(col,a); }";
         static final String GLOW_FS = "precision mediump float; varying vec2 vUv; uniform vec3 uCol;"
@@ -137,7 +131,7 @@ final class RaySynthScene extends GLSurfaceView {
 
         boolean ok, wide;
         int pSky, pSun, pGlow, pStar, pLine;
-        int skXf, skTop, skHor, skH, snXf, snTop, snBot, snMoon, glXf, glCol, stPh, lP, lOff, lCol, lFade;
+        int skXf, skTop, skHor, skH, snXf, snTop, snMid, snBot, glXf, glCol, stPh, lP, lOff, lCol, lFade;
         int quadVbo, starVbo, mtnVbo, gridVbo, mtnV, gridHV, gridLV;
         final float[] proj = new float[16];
         final float[] mz = new float[2 * CHUNKS];
@@ -159,7 +153,7 @@ final class RaySynthScene extends GLSurfaceView {
                 return;
             }
             skXf = u(pSky, "uXf"); skTop = u(pSky, "uTop"); skHor = u(pSky, "uHor"); skH = u(pSky, "uH");
-            snXf = u(pSun, "uXf"); snTop = u(pSun, "uTop"); snBot = u(pSun, "uBot"); snMoon = u(pSun, "uMoon");
+            snXf = u(pSun, "uXf"); snTop = u(pSun, "uTop"); snBot = u(pSun, "uBot"); snMid = u(pSun, "uMid");
             glXf = u(pGlow, "uXf"); glCol = u(pGlow, "uCol");
             stPh = u(pStar, "uPh");
             lP = u(pLine, "uP"); lOff = u(pLine, "uOff"); lCol = u(pLine, "uCol"); lFade = u(pLine, "uFade");
@@ -186,6 +180,7 @@ final class RaySynthScene extends GLSurfaceView {
             Arrays.fill(proj, 0f);
             proj[0] = f / aspect;
             proj[5] = f;
+            proj[8] = -SUN_X;
             proj[9] = -HORIZON;
             proj[10] = -(fa + n) / (fa - n);
             proj[11] = -1f;
@@ -221,7 +216,7 @@ final class RaySynthScene extends GLSurfaceView {
 
             drawSky();
             GLES20.glEnable(GLES20.GL_BLEND);
-            if (!day) drawStars();
+            drawStars();
             drawSun();
 
             // mountains + grid, optional wide low-alpha pass first as fake glow
@@ -301,7 +296,7 @@ final class RaySynthScene extends GLSurfaceView {
             GLES20.glUniform4f(snXf, SUN_X, sunY, sunR / aspect, sunR);
             GLES20.glUniform3f(snTop, cSunTop[0], cSunTop[1], cSunTop[2]);
             GLES20.glUniform3f(snBot, cSunBot[0], cSunBot[1], cSunBot[2]);
-            GLES20.glUniform1f(snMoon, day ? 0f : 1f);
+            GLES20.glUniform3f(snMid, cSunMid[0], cSunMid[1], cSunMid[2]);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         }
 
@@ -310,7 +305,7 @@ final class RaySynthScene extends GLSurfaceView {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, mtnVbo);
             GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 0, 0);
             GLES20.glUniform2f(lFade, 30f, 90f);
-            for (int c = 0; c < mz.length; c++) mountainLines(c, (c < CHUNKS ? 0.14f : 0.3f) * k);
+            for (int c = 0; c < mz.length; c++) mountainLines(c, (c < CHUNKS ? 0.4f : 0.6f) * k);
             gridLines(k);
         }
 
@@ -323,8 +318,8 @@ final class RaySynthScene extends GLSurfaceView {
         void gridLines(float k) {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, gridVbo);
             GLES20.glVertexAttribPointer(0, 3, GLES20.GL_FLOAT, false, 0, 0);
-            GLES20.glUniform2f(lFade, 10f, 55f);
-            GLES20.glUniform4f(lCol, cGrid[0], cGrid[1], cGrid[2], 0.5f * k);
+            GLES20.glUniform2f(lFade, 14f, 70f);
+            GLES20.glUniform4f(lCol, cGrid[0], cGrid[1], cGrid[2], 0.6f * k);
             GLES20.glUniform3f(lOff, 0f, -EYE, gridScroll);
             GLES20.glDrawArrays(GLES20.GL_LINES, 0, gridHV);
             GLES20.glUniform3f(lOff, 0f, -EYE, 0f);
@@ -355,7 +350,7 @@ final class RaySynthScene extends GLSurfaceView {
             }
             for (int i = 0; i < m; i++) {
                 float x = -GRID_X + i * GRID_XSP;
-                d[o++] = x; d[o++] = 0; d[o++] = 0;
+                d[o++] = x; d[o++] = 0; d[o++] = -0.5f; // not 0: a vertex in the eye plane makes some drivers drop the line
                 d[o++] = x; d[o++] = 0; d[o++] = -GRID_Z - GRID_SP;
             }
             return d;

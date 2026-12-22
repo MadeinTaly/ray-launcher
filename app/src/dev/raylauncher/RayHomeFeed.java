@@ -57,7 +57,9 @@ final class RayHomeFeed {
         for (String p : order) if (installed.contains(p)) known.add(p);
         for (String p : installed) if (known.size() < 5 && !known.contains(p)) known.add(p); // a new TV: never an empty home
         // as on the TV: what you were watching first, then the apps
-        ArrayList<Object> ordered = new ArrayList<>(watch.subList(0, Math.min(10, watch.size())));
+        ArrayList<Object> ordered = new ArrayList<>();
+        java.util.Set<String> hidden = AppCatalog.hidden(context);
+        for (RayWatchHistory.Entry e : watch) if (ordered.size() < 10 && !hidden.contains(e.packageName)) ordered.add(e);
         for (String p : known) if (ordered.size() < 22) ordered.add(p);
         JSONArray out = new JSONArray();
         try {
@@ -76,6 +78,9 @@ final class RayHomeFeed {
         row = out;
         return out;
     }
+
+    /** An app was hidden, shown or pinned: the next snapshot rebuilds the row. */
+    static synchronized void invalidate() { rowAt = 0; }
 
     private static void loadWatch(final Context context, long now) {
         if (loading || watchAt != 0 && now - watchAt < WATCH_TTL_MS) return;

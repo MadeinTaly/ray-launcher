@@ -10,7 +10,10 @@ import org.json.JSONObject;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Saved devices of the phone app: a JSON array [{name, host, port, key, type}] in the shared preferences. */
+/**
+ * Saved devices of the phone app: a JSON array [{name, host, port, key, type, did, proof}] in the shared preferences.
+ * The server, mDNS and main threads change it: every change is one synchronized read and write.
+ */
 final class Devices {
     private static final String PREF = "devices";
     private static final Pattern HOST = Pattern.compile("[A-Za-z0-9.\\-]{1,253}");
@@ -36,12 +39,13 @@ final class Devices {
         return -1;
     }
 
-    /** Adds the device or updates its key (and its name, when one is given). */
-    static void upsert(SharedPreferences p, String name, String host, int port, String key) {
+    /** Adds the device, or updates its name when one is given. Another key at a saved address is another TV: it starts afresh. */
+    static synchronized void upsert(SharedPreferences p, String name, String host, int port, String key) {
         JSONArray a = load(p);
         int i = find(a, host, port);
         try {
             JSONObject d = i >= 0 ? a.getJSONObject(i) : new JSONObject();
+            if (i >= 0 && !key.equals(d.optString("key"))) a.put(i, d = new JSONObject());
             d.put("host", host).put("port", port).put("key", key);
             if (name != null && !name.isEmpty()) d.put("name", name);
             else if (!d.has("name")) d.put("name", host);
@@ -52,7 +56,7 @@ final class Devices {
         p.edit().putString(PREF, a.toString()).apply();
     }
 
-    static void rename(SharedPreferences p, String host, int port, String name) {
+    static synchronized void rename(SharedPreferences p, String host, int port, String name) {
         JSONArray a = load(p);
         int i = find(a, host, port);
         if (i < 0 || name.isEmpty()) return;
@@ -64,28 +68,49 @@ final class Devices {
         p.edit().putString(PREF, a.toString()).apply();
     }
 
-    /** The device answered at a new address: keep its name, key and type under the new host. */
-    static void move(SharedPreferences p, String oldHost, int port, String newHost) {
+    /**
+     * The TV with this network id proved it is at a new address: its old "host:port" id, or null if it was there already.
+     * Another TV saved at that address takes the old one (the router swapped them) until it is seen itself.
+     */
+    static synchronized String move(SharedPreferences p, String did, String host, int port) {
         JSONArray a = load(p);
-        int dup = find(a, newHost, port);
-        if (dup >= 0) a.remove(dup); // an older entry for that address
-        int i = find(a, oldHost, port);
-        if (i < 0) return;
-        try {
-            a.getJSONObject(i).put("host", newHost);
-        } catch (JSONException e) {
-            throw new IllegalStateException(e);
+        JSONObject d = null;
+        for (int i = 0; i < a.length() && d == null; i++) {
+            JSONObject x = a.optJSONObject(i);
+            if (x != null && did.equals(x.optString("did"))) d = x;
         }
-        p.edit().putString(PREF, a.toString()).apply();
+        if (d == null || (d.optString("host").equals(host) && d.optInt("port") == port)) return null;
+        String old = d.optString("host") + ":" + d.optInt("port"), now = host + ":" + port, last = p.getString(PhoneActivity.LAST_DEVICE, "");
+        SharedPreferences.Editor e = p.edit();
+        if (last.equals(old)) e.putString(PhoneActivity.LAST_DEVICE, now);
+        int i = find(a, host, port);
+        try {
+            if (i >= 0) {
+                JSONObject other = a.getJSONObject(i);
+                if (other.optString("key").equals(d.optString("key"))) {
+                    a.remove(i); // the same TV, added again by its link
+                } else {
+                    other.put("host", d.optString("host")).put("port", d.optInt("port"));
+                    if (last.equals(now)) e.putString(PhoneActivity.LAST_DEVICE, old);
+                }
+            }
+            d.put("host", host).put("port", port).put("proof", "1");
+        } catch (JSONException x) {
+            throw new IllegalStateException(x);
+        }
+        e.putString(PREF, a.toString()).apply();
+        return old;
     }
 
     /** Sets one string field of a saved device (e.g. "did", its network id). */
-    static void setField(SharedPreferences p, String host, int port, String key, String value) {
+    static synchronized void setField(SharedPreferences p, String host, int port, String key, String value) {
         JSONArray a = load(p);
         int i = find(a, host, port);
         if (i < 0) return;
         try {
             a.getJSONObject(i).put(key, value);
+            if (key.equals("did")) // the same TV saved before at another address
+                for (int j = a.length() - 1; j >= 0; j--) if (j != i && value.equals(a.getJSONObject(j).optString("did"))) a.remove(j);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -110,7 +135,7 @@ final class Devices {
      * http://IP:8766/#k=... Returns its "host:port" id, or null if the link is not valid.
      */
     static String addLink(SharedPreferences p, Uri u) {
-        if (u == null) return null;
+        if (u == null || !u.isHierarchical()) return null; // "http:x" in a QR: getQueryParameter would throw
         String host, key, name = null;
         int port = RemoteServer.PORT;
         if ("raylauncher".equals(u.getScheme())) {

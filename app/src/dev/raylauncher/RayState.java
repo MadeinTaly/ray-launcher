@@ -17,7 +17,7 @@ final class RayState {
         JSONObject result = new JSONObject();
         RayLauncherActivity activity = RayLauncherActivity.active;
         SharedPreferences prefs = context.getSharedPreferences(DimService.PREFS, Context.MODE_PRIVATE);
-        JSONArray list = appList();
+        JSONArray list = appList(context);
         try {
             result.put("device", Build.MODEL).put("manufacturer", Build.MANUFACTURER)
                     .put("active", activity != null).put("apps", list)
@@ -37,9 +37,11 @@ final class RayState {
         return result;
     }
 
-    private static JSONArray appList() {
+    private static JSONArray appList(Context context) {
         JSONArray list = new JSONArray();
+        java.util.Set<String> hidden = AppCatalog.hidden(context);
         for (AppEntry app : AppCatalog.cached) {
+            if (hidden.contains(app.packageName)) continue;
             try { list.put(new JSONObject().put("package", app.packageName).put("name", app.name)); }
             catch (JSONException ignored) { }
         }

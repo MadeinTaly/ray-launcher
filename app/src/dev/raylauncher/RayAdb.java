@@ -16,9 +16,9 @@ final class RayAdb {
     private static final int PORT = 5555;
     private static final long EMPTY_MS = 5 * 60 * 1000L;
     private static final java.util.HashMap<String, Long> EMPTY = new java.util.HashMap<>();
-    /** Keys go one at a time, off the phone's socket; while a press runs at most one more waits, a held arrow never queues up. */
+    /** Input goes one at a time, off the phone's socket. A held arrow never queues up, a press of OK or Back is not lost. */
     private static final java.util.concurrent.ThreadPoolExecutor KEYS = new java.util.concurrent.ThreadPoolExecutor(1, 1, 0, java.util.concurrent.TimeUnit.SECONDS,
-            new java.util.concurrent.ArrayBlockingQueue<Runnable>(1), new java.util.concurrent.ThreadPoolExecutor.DiscardPolicy());
+            new java.util.concurrent.ArrayBlockingQueue<Runnable>(8));
 
     /** Set by probe(): Full access is on but the device's ADB does not answer now. */
     static volatile boolean broken;
@@ -63,14 +63,22 @@ final class RayAdb {
     }
 
     /** One key through ADB. False when Full access is off. */
-    static boolean key(Context c, final int keyCode) {
+    static boolean key(Context c, int keyCode) {
+        boolean arrow = keyCode >= 19 && keyCode <= 22;
+        if (arrow && enabled(c) && !broken && !KEYS.getQueue().isEmpty()) return true;
+        return input(c, "keyevent " + keyCode);
+    }
+
+    static boolean tap(Context c, int x, int y) { return input(c, "tap " + x + " " + y); }
+
+    private static boolean input(Context c, final String what) {
         if (!enabled(c) || broken) return false;
-        KEYS.execute(new Runnable() {
+        try { KEYS.execute(new Runnable() {
             @Override public void run() {
-                try { AdbClient.shell(PORT, "input keyevent " + keyCode); }
+                try { AdbClient.shell(PORT, "input " + what); }
                 catch (IOException closed) { RayDebug.log("adb key: " + closed.getMessage()); }
             }
-        });
+        }); } catch (java.util.concurrent.RejectedExecutionException full) { return false; }
         return true;
     }
 

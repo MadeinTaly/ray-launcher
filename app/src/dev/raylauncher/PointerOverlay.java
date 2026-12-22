@@ -17,14 +17,19 @@ final class PointerOverlay extends android.view.SurfaceView implements android.v
     private boolean ready;
     private float anchorX = Float.NaN, anchorY, lastX, lastY;
     volatile boolean shown;
+    private static final long IDLE_MS = 5000;
     private volatile long lastDraw;
     private final Runnable idle = new Runnable() {
         @Override public void run() {
-            long left = lastDraw + 2000 - android.os.SystemClock.uptimeMillis();
+            long left = lastDraw + IDLE_MS - android.os.SystemClock.uptimeMillis();
             if (left > 0) { MAIN.postDelayed(this, left); return; }
             hide();
             RaySocket.stateChanged();
         }
+    };
+    /** The window stays for good: only while the arrow shows may it keep the TV from sleeping. */
+    private final Runnable awake = new Runnable() {
+        @Override public void run() { setKeepScreenOn(shown); }
     };
     PointerOverlay(Context context) {
         super(context);
@@ -33,30 +38,33 @@ final class PointerOverlay extends android.view.SurfaceView implements android.v
         getHolder().setFormat(PixelFormat.TRANSLUCENT);
         getHolder().addCallback(this);
     }
-    /** Any thread. Draws the arrow at the normalized position; a sleeping pointer wakes on a move over 2 px or wake. */
+    /** Any thread. Draws the arrow at the normalized position; a sleeping pointer wakes on a move over wakePx or wake. */
     synchronized boolean draw(float x, float y, boolean wake) {
-        if (!ready) return false;
         if (!shown) {
-            float dx = (x - anchorX) * w, dy = (y - anchorY) * h;
-            if (!wake && dx * dx + dy * dy <= 4) return true; // NaN anchor: first time always shows
-            anchorX = x;
-            anchorY = y;
+            double moved = Math.hypot((x - anchorX) * w, (y - anchorY) * h);
+            if (!wake && moved <= RayGlobalControl.wakePx) return ready; // NaN anchor: first time always shows
+            RayGlobalControl.wakePx = RayGlobalControl.WAKE_PX;
             shown = true;
             MAIN.removeCallbacks(idle);
-            MAIN.postDelayed(idle, 2000);
+            MAIN.postDelayed(idle, IDLE_MS);
+            MAIN.post(awake);
         }
         lastDraw = android.os.SystemClock.uptimeMillis();
+        lastX = x;
+        lastY = y;
+        if (!ready) return false; // painted by surfaceChanged
         paint(x, y);
         return true;
     }
     synchronized void hide() {
+        anchorX = RayGlobalControl.x(); // the distance that wakes it counts from where it fell asleep
+        anchorY = RayGlobalControl.y();
         if (!shown) return;
         shown = false;
+        MAIN.post(awake);
         if (ready) paint(-1, -1);
     }
     private void paint(float x, float y) { // caller holds the lock
-        lastX = x;
-        lastY = y;
         android.view.SurfaceHolder holder = getHolder();
         Canvas c;
         try { c = holder.getSurface().lockHardwareCanvas(); }

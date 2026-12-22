@@ -133,7 +133,10 @@ final class RayPointerUdp implements Runnable {
     // the UI thread only ever gets work that is rate-limited by construction: one pending focus search, one pending fallback move
     private static final AtomicBoolean focusQueued = new AtomicBoolean(), moveQueued = new AtomicBoolean();
     private static final Runnable FOCUS = new Runnable() {
-        @Override public void run() { focusQueued.set(false); RayLauncherActivity.focusUnderPointer(); }
+        @Override public void run() {
+            focusQueued.set(false);
+            if (RayGlobalControl.pointerShown()) RayLauncherActivity.focusUnderPointer(); // hidden: the arrow keys own the focus
+        }
     };
 
     private static void focus(long nowMs) {

@@ -2,7 +2,7 @@ RAY è un launcher leggero e open source per Android TV, con app companion per i
 
 <b>Launcher</b>
 * Continua a guardare in alto (le voci "Watch Next" delle app TV, se lo permetti), le tue app sotto e Tutte le app, una griglia con tutto. Funziona benissimo anche col solo telecomando a frecce
-* <b>Temi</b>: Orizzonte, Rivista e Lacca, ognuno con una variante giorno e una notte che cambiano da sole ad alba e tramonto. Orizzonte ha uno sfondo animato (sole di giorno, luna di notte) sui dispositivi che lo reggono, con impostazione Automatico / Acceso / Spento. Crea i tuoi: il formato è documentato e aperto
+* <b>Temi</b>: Orizzonte, Rivista e Lacca, ognuno con una variante giorno e una notte che cambiano da sole ad alba e tramonto. Orizzonte ha uno sfondo animato (un sole al neon su una valle in wireframe) sui dispositivi che lo reggono, con impostazione Automatico / Acceso / Spento. Crea i tuoi: il formato è documentato e aperto
 * Una sola ricerca: scrivi o di' un titolo, poi cerca dentro ogni app che la accetta
 * Musica di sottofondo facoltativa, spenta di default (un interruttore nelle Impostazioni)
 

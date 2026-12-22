@@ -60,6 +60,17 @@ final class RaySkin {
     /** wallpaperDefault and wallpaperFx of skin.json, read by RayWallpaper. */
     JSONObject wpDefault, wpFx;
 
+    /** The gradient of the headings, from the top left of a text this wide and high. */
+    android.graphics.Shader neon(float width, float height) {
+        return new android.graphics.LinearGradient(0, 0, Math.max(1, width), height, cubeA, cubeB, android.graphics.Shader.TileMode.CLAMP);
+    }
+
+    /** Square cards that lift into a box when focused, like the buttons at the top. */
+    boolean cubeCards() { return cubeA != 0 && cardRadius == 0; }
+
+    /** Text on the focus colour: whichever of black and white reads better. */
+    int focusInk() { return .299 * Color.red(ring) + .587 * Color.green(ring) + .114 * Color.blue(ring) > 140 ? 0xff10131a : Color.WHITE; }
+
     private RaySkin(String id, String dir, boolean user) {
         this.id = id;
         this.dir = dir;
@@ -260,6 +271,7 @@ final class RaySkin {
                 s.scene = "synth".equals(scene) ? scene : null;
                 s.cubeA = argb(st.optString("cubeA", ""), s.cubeA);
                 s.cubeB = argb(st.optString("cubeB", ""), s.cubeB);
+                if (s.cubeB == 0) s.cubeB = s.cubeA;
                 s.surface = argb(st.optString("surface", ""), s.surface);
                 s.surface2 = argb(st.optString("surface2", ""), s.surface);
                 s.moon = argb(st.optString("moon", ""), s.moon);

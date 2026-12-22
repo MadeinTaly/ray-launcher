@@ -11,7 +11,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
@@ -59,8 +61,13 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
     /** Extra for the next connect screen: "&rejected=id". */
     private String notice = "";
     private volatile int gen; // a newer open() drops the probe of an older one
-    private boolean resumed;
+    private volatile boolean resumed;
     private boolean rayPage;
+    /** The page says it is signed in to the TV. */
+    private boolean online;
+    private boolean volumeOurs;
+    private long volumeAt;
+    private static final int VOLUME_REPEAT_MS = 120; // every step is answered with a whole snapshot
     private final Runnable reopen = new Runnable() {
         @Override public void run() {
             open();
@@ -69,18 +76,29 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        int code = event.getKeyCode();
-        if (resumed && rayPage && mouse.enabled // Motion on: the volume keys are its buttons, always
-                && (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-                RayDebug.log(code == KeyEvent.KEYCODE_VOLUME_DOWN ? "volume key: select" : "volume key: recenter");
-                if (code == KeyEvent.KEYCODE_VOLUME_DOWN)
-                    web.evaluateJavascript("window.RayNativeSelect&&window.RayNativeSelect()", null);
-                else recenter();
-            }
-            return true;
+        return volumeKey(event) || super.dispatchKeyEvent(event);
+    }
+
+    /** Pointer on: volume down selects, volume up recentres. Pointer off: the volume of the connected TV, else the phone's. */
+    private boolean volumeKey(KeyEvent event) {
+        boolean up = event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP;
+        if (!up && event.getKeyCode() != KeyEvent.KEYCODE_VOLUME_DOWN) return false;
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN, first = down && event.getRepeatCount() == 0;
+        if (first) volumeOurs = resumed && rayPage && (mouse.enabled || online); // repeats and release follow the press
+        if (!volumeOurs) return false;
+        if (!down) mouse.press(false);
+        else if (mouse.enabled) {
+            if (!first) return true;
+            RayDebug.log(up ? "volume key: recenter" : "volume key: select");
+            mouse.press(true);
+            web.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            if (up) recenter();
+            else web.evaluateJavascript("window.RayNativeSelect&&window.RayNativeSelect()", null);
+        } else if (first || event.getEventTime() - volumeAt >= VOLUME_REPEAT_MS) {
+            volumeAt = event.getEventTime();
+            web.evaluateJavascript("window.RayNativeVolume&&window.RayNativeVolume(" + (up ? 1 : -1) + ")", null);
         }
-        return super.dispatchKeyEvent(event);
+        return true;
     }
 
     @Override
@@ -100,7 +118,8 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         buildWebView();
         createDiscovery();
         mouse = new PhoneAirMouse(this, prefs, main, web);
-        handleIntent(getIntent());
+        // recreated (dark mode, process killed) or opened from the recents: the old link must not run again
+        if (savedInstanceState == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) handleIntent(getIntent());
     }
 
     private void buildWebView() {
@@ -116,6 +135,14 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         settings.setUserAgentString(settings.getUserAgentString() + UA_SUFFIX);
         client = new AppWebClient(this);
         web.setWebViewClient(client);
+        web.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) mouse.press(true);
+                else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) mouse.press(false);
+                return false;
+            }
+        });
         body.addView(web, new FrameLayout.LayoutParams(-1, -1));
         Compat.padForSystemBars(body);
         setContentView(body);
@@ -211,15 +238,25 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         final JSONObject device = selectedDevice();
         new Thread(new Runnable() {
             @Override public void run() {
-                final boolean up = device != null && reach(device.optString("host"), device.optInt("port"), 1200);
+                boolean ok = false, refused = false;
+                if (device != null && reach(device.optString("host"), device.optInt("port"), 1200)) {
+                    try {
+                        ok = AppApi.mayGetKey(prefs, device);
+                        refused = !ok; // the page would hand our key to that device
+                    } catch (java.io.IOException notAnswering) {
+                    }
+                }
+                final boolean up = ok, otherKey = refused;
                 for (int i = 0; !up && i < 25 && g == gen && !reach("127.0.0.1", RemoteServer.PORT, 200); i++) {
                     try { Thread.sleep(200); } catch (InterruptedException x) { return; }
                     // a quick pause and resume can lose the service's start: ask again once
-                    if (i == 4) Compat.startForegroundService(PhoneActivity.this, new Intent(PhoneActivity.this, DimService.class).putExtra("local", true));
+                    if (i == 4 && resumed) Compat.startForegroundService(PhoneActivity.this, new Intent(PhoneActivity.this, DimService.class).putExtra("local", true));
                 }
                 main.post(new Runnable() {
                     @Override public void run() {
-                        if (g == gen && !isDestroyed()) show(device, up);
+                        if (g != gen || isDestroyed()) return;
+                        if (otherKey) notice = "&rejected=" + Uri.encode(id(device));
+                        show(device, up);
                     }
                 });
             }
@@ -232,7 +269,7 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         mouse.enabled = false;
         mouse.recalibrate();
         onTv = up;
-        rayPage = false;
+        rayPage = online = false;
         if (!up && sharedUrl != null) { // TV off: the link is dropped, it must not open later
             sharedUrl = null;
             android.widget.Toast.makeText(this, t("The TV can't be reached", "La TV non è raggiungibile"), android.widget.Toast.LENGTH_LONG).show();
@@ -308,21 +345,29 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         else main.postDelayed(reopen, 2000);
     }
 
+    private void sendShared() {
+        web.evaluateJavascript("!!window.RayShare&&(window.RayShare(" + JSONObject.quote(sharedUrl) + "),true)", new ValueCallback<String>() {
+            @Override public void onReceiveValue(String taken) {
+                if (!"true".equals(taken)) appAction("share/refused"); // an older RAY on the TV
+            }
+        });
+        sharedUrl = null;
+    }
+
     void pageDone(String url) {
         rayPage = isRayPageUrl(url);
         if (rayPage && sharedUrl != null) {
-            web.evaluateJavascript("window.RayShare&&window.RayShare(" + JSONObject.quote(sharedUrl) + ")", null);
-            sharedUrl = null;
+            sendShared();
         }
         if (!failed && url != null && url.startsWith(client.origin)) web.setVisibility(View.VISIBLE);
         if (!rayPage) stopMotion();
-        syncMotionState();
         startMotion();
+        syncMotionState();
     }
 
     void pageStarted() {
         failed = false;
-        rayPage = false;
+        rayPage = online = false;
         stopMotion();
     }
 
@@ -337,6 +382,7 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
     void appAction(String what) {
         try {
             if ("settings/motion".equals(what)) showSensitivity();
+            else if (what.startsWith("settings/motion/")) setSensitivity(Integer.parseInt(what.substring(16)));
             else if ("devices/select".equals(what)) showConnect();
             else if (what.startsWith("open/")) openDevice(Uri.decode(what.substring(5)));
             else if ("rejected".equals(what)) keyRejected();
@@ -356,7 +402,8 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
                 setMotionEnabled(false);
             } else if ("motion/recenter".equals(what)) {
                 recenter();
-            }
+            } else if ("motion/online".equals(what)) online = true;
+            else if ("motion/offline".equals(what)) online = false;
         } catch (RuntimeException failed) { RayDebug.log("app action " + what + ": " + failed); }
     }
 
@@ -406,10 +453,11 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
             return;
         }
         sharedUrl = link.group();
-        if (localPage) { localPage = false; if (started) open(); }
-        else if (rayPage) {
-            web.evaluateJavascript("window.RayShare&&window.RayShare(" + JSONObject.quote(sharedUrl) + ")", null);
-            sharedUrl = null;
+        if (rayPage && !localPage) {
+            sendShared();
+        } else {
+            localPage = false;
+            if (started) open();
         }
     }
 
@@ -418,11 +466,21 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
             share(intent);
             return;
         }
-        Uri uri = intent == null ? null : intent.getData();
+        final Uri uri = intent == null ? null : intent.getData();
         if (uri == null) return;
-        String id = Devices.addLink(prefs, uri);
         setIntent(new Intent());
-        if (id != null) openDevice(id);
+        String host = !uri.isHierarchical() ? null : "raylauncher".equals(uri.getScheme()) ? uri.getQueryParameter("host") : uri.getHost();
+        if (host == null || !HOST.matcher(host).matches()) return;
+        // any web page can open these links: ask before a TV is added or its key replaced
+        new AlertDialog.Builder(this).setTitle(t("Add this TV?", "Aggiungere questa TV?"))
+                .setMessage(host + "\n" + t("Only continue if you scanned the code on your TV.", "Continua solo se hai inquadrato il codice sulla tua TV."))
+                .setNegativeButton(t("Cancel", "Annulla"), null)
+                .setPositiveButton(t("Add", "Aggiungi"), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        String id = Devices.addLink(prefs, uri);
+                        if (id != null) openDevice(id);
+                    }
+                }).show();
     }
 
     void deviceNamed(String host, int port, String name, String did) {
@@ -434,17 +492,23 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
 
     @Override
     public void onClick(DialogInterface dialog, int which) {
-        if (which != DialogInterface.BUTTON_NEGATIVE && sensitivityInput != null) {
-            mouse.sens = Math.max(1, sensitivityInput.getProgress());
-            prefs.edit().putInt("ray_motion_sensitivity", mouse.sens).apply();
-        }
+        if (which != DialogInterface.BUTTON_NEGATIVE && sensitivityInput != null) setSensitivity(sensitivityInput.getProgress());
         sensitivityInput = null;
     }
 
+    private static final int MIN_SENSITIVITY = 25; // below, the pointer looks stuck
+
+    private void setSensitivity(int percent) {
+        mouse.sens = Math.max(MIN_SENSITIVITY, Math.min(400, percent));
+        prefs.edit().putInt("ray_motion_sensitivity", mouse.sens).apply();
+    }
+
+    /** Only for the page of a TV with an older RAY: a newer one has the slider itself. */
     private void showSensitivity() {
         sensitivityInput = new SeekBar(this);
+        sensitivityInput.setMin(MIN_SENSITIVITY);
         sensitivityInput.setMax(400);
-        sensitivityInput.setProgress(Math.max(1, Math.min(400, prefs.getInt("ray_motion_sensitivity", 100))));
+        sensitivityInput.setProgress(prefs.getInt("ray_motion_sensitivity", 100));
         LinearLayout settings = new LinearLayout(this);
         settings.setOrientation(LinearLayout.VERTICAL);
         settings.setPadding(dp(16), 0, dp(16), 0);
@@ -455,7 +519,10 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         settings.addView(volumeHelp);
         new AlertDialog.Builder(this).setTitle(t("Motion sensitivity", "Sensibilità movimento"))
                 .setView(settings).setNegativeButton(t("Cancel", "Annulla"), this)
-                .setPositiveButton(t("Done", "Fatto"), this).show();
+                .setPositiveButton(t("Done", "Fatto"), this)
+                .setOnKeyListener(new DialogInterface.OnKeyListener() {
+                    @Override public boolean onKey(DialogInterface d, int code, KeyEvent event) { return volumeKey(event); }
+                }).show();
     }
 
     private int dp(int value) {
@@ -472,7 +539,7 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
         if (rayPage) {
             boolean available = mouse.available();
             web.evaluateJavascript("window.RayNativeMotionEnabled&&window.RayNativeMotionEnabled(" + mouse.enabled
-                    + "," + available + ")", null);
+                    + "," + available + "," + Math.max(MIN_SENSITIVITY, prefs.getInt("ray_motion_sensitivity", 100)) + ")", null);
         }
     }
 
@@ -485,6 +552,7 @@ public class PhoneActivity extends Activity implements DialogInterface.OnClickLi
     private void startMotion() {
         if (!resumed || !rayPage || !mouse.canStart()) return;
         mouse.start(selectedDevice());
+        if (!mouse.running()) mouse.enabled = false; // the sensor refused: the page must not say "on"
     }
 
     private void stopMotion() {

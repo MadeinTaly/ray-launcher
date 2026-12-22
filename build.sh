@@ -24,7 +24,7 @@ APK=${APK:-ray-launcher.apk}
 rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/assets"
 cp -r app/assets/* "$OUT/assets/"
 
-javac -source 8 -target 8 -nowarn -Xlint:-options -bootclasspath "$ANDROID_JAR" -d "$OUT/classes" \
+javac -encoding UTF-8 -source 8 -target 8 -nowarn -Xlint:-options -bootclasspath "$ANDROID_JAR" -d "$OUT/classes" \
     $(find app/src -name '*.java')
 if [ -n "$BUILD_TOOLS" ]; then
     # one jar instead of every .class file: d8.bat on Windows has a command line limit

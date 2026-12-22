@@ -63,7 +63,7 @@ final class RayPointerSender implements Runnable {
                             s.receive(p);
                             if (p.getLength() == RayPointerUdp.LEN && b[0] == RayPointerUdp.ECHO)
                                 lastEcho = android.os.SystemClock.elapsedRealtime();
-                        } catch (java.io.IOException e) { return; }
+                        } catch (java.io.IOException e) { } // the TV's port closed for a moment: keep listening
                     }
                 }
             }, "ray-udp-recv");
@@ -76,19 +76,18 @@ final class RayPointerSender implements Runnable {
         DatagramPacket p = new DatagramPacket(b, b.length);
         long period = 1_000_000_000L / HZ, next = System.nanoTime();
         long lastSend = 0, lastHello = 0, lastWs = 0;
-        int lastSeq = 0;
+        long lastSeq = 0;
         while (running) {
             next += period;
             long wait = next - System.nanoTime();
             if (wait > 0) LockSupport.parkNanos(wait); else next = System.nanoTime();
             long nowMs = android.os.SystemClock.elapsedRealtime();
-            int seq = (int) System.currentTimeMillis(); // ms clock: survives an app restart
-            if (seq - lastSeq <= 0) seq = lastSeq + 1;
+            long seq = RayMotionMath.nextSeq(System.currentTimeMillis(), lastSeq); // ms clock: survives an app restart
             try {
                 if (socket != null && nowMs - lastHello >= 400) {
                     lastHello = nowMs;
                     lastSeq = seq;
-                    RayMotionMath.pack(b, RayPointerUdp.HELLO, 0, seq, 0, 0, mac);
+                    RayMotionMath.pack(b, RayPointerUdp.HELLO, 0, (int) seq, 0, 0, mac);
                     socket.send(p);
                     continue;
                 }
@@ -103,7 +102,7 @@ final class RayPointerSender implements Runnable {
                     if (dx == 0 && dy == 0 && nowMs - lastSend < 250) continue; // nothing new: stay silent
                     lastSend = nowMs;
                     lastSeq = seq;
-                    RayMotionMath.pack(b, RayPointerUdp.DELTA, 0, seq, dx, dy, mac);
+                    RayMotionMath.pack(b, RayPointerUdp.DELTA, 0, (int) seq, dx, dy, mac);
                     socket.send(p);
                 } else if (nowMs - lastWs >= 20) {
                     int dx, dy;

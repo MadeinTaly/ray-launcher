@@ -1,0 +1,6 @@
+* New app drawer: press Down on your apps. Sections, names under every app, hide what you don't use
+* Horizon redrawn: neon sun, wireframe valley, box cards
+* Steadier phone pointer: no drift, OK presses what is under the arrow
+* The phone's volume keys control the TV while RAY is open
+* The phone finds TVs on the network again and follows address changes
+* Clearer TV settings; safer pairing

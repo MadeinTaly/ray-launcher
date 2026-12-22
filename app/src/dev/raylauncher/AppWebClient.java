@@ -22,7 +22,7 @@ final class AppWebClient extends WebViewClient {
         Uri uri = Uri.parse(url);
         if ("ray-app".equals(uri.getScheme())) {
             String path = uri.getPath();
-            if (("motion".equals(uri.getHost()) || "settings".equals(uri.getHost()) || "devices".equals(uri.getHost()))
+            if (("motion".equals(uri.getHost()) || "settings".equals(uri.getHost()) || "devices".equals(uri.getHost()) || "share".equals(uri.getHost()))
                     && path != null && path.length() > 1
                     && activity.isRayPageUrl(view.getUrl()))
                 activity.appAction(uri.getHost() + path);
