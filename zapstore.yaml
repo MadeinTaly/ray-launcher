@@ -3,3 +3,30 @@ prerelease_channel: beta
 license: AGPL-3.0-only
 tags: [launcher, android-tv, remote-control]
 metadata_sources: [fastlane, github]
+description: |
+  RAY is a lightweight, open-source launcher for Android TV, with a companion app for your phone.
+
+  **Launcher**
+  * Continue watching on top (the "Watch Next" entries of your TV apps, if you allow it), your apps below, and All apps, a grid of everything installed. Works fully with the D-pad remote alone
+  * **Themes**: Horizon, Magazine and Lacquer, each with a day and a night variant that switch automatically at sunrise and sunset. Horizon has an animated background (a neon sun over a wireframe valley) on devices that can take it, with an Automatic / On / Off setting. Make your own themes: the format is documented and open
+  * One search: type or speak a title, then search inside every app that accepts it
+  * Optional background music, off by default (a switch in Settings)
+
+  **Phone remote (optional)**
+  * Nothing on the TV asks for a phone. Pair with a QR code or a 4-digit code, or use the browser: no account needed
+  * Tabs Remote, On TV (playback controls, continue watching and suggestions of the app on screen) and Settings; share a link from any app to open it on the TV
+  * **Air mouse**: steer a pointer on the TV with the motion of your phone (opt-in), also over other apps
+  * Finds your TVs on the network and remembers the ones you paired
+
+  **Screen filter**
+  * Warm (red) filter and dimmer drawn above every app, video included, with brightness and colour temperature
+  * Scenes, and a Night filter with From/To times, applied by the TV itself, even with the phone off
+
+  **Privacy**
+  * No accounts, no trackers, no ads, no third-party SDKs
+  * The network is used only on your local network (port 8766, protected by a pairing key), apart from the update check on GitHub, which you can turn off
+  * Optional weather on the home screen: off until you give your consent; then only the city and its coordinates are sent to Open-Meteo (EU) or OpenWeatherMap (your own key)
+
+  * Full access (optional, Settings > Home): on devices whose own ADB is open, RAY uses it to grant itself permissions and read the lists apps publish
+
+  Android 8.0 or later. Every extra permission (overlay, accessibility, usage access, notification access, Watch Next) is optional and only unlocks the feature it is for. Source code and skin format: github.com/MadeinTaly/ray-launcher
