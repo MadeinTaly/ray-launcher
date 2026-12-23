@@ -11,7 +11,7 @@ It is plain Java with no Gradle, no analytics and no third-party SDKs. The netwo
 network, except for an optional weather lookup that stays off until you consent.
 
 - Android 8.0+ (API 26). The same APK is the launcher on a TV and the companion app on a phone.
-- License: [MIT](LICENSE) - Privacy: [PRIVACY.md](PRIVACY.md)
+- License: [AGPL-3.0](LICENSE) - Privacy: [PRIVACY.md](PRIVACY.md)
 
 ## Features
 
@@ -205,4 +205,11 @@ Installazione, compilazione e formato delle skin sono descritti sopra e in [docs
 
 ## License
 
-[MIT](LICENSE)
+[GNU AGPL v3.0 only](LICENSE) (`AGPL-3.0-only`). Third-party components keep their own licenses, listed above.
+
+Copyright (c) 2026 RAY contributors.
+
+Additional term under section 7(b) of the AGPL: copies and modified versions must keep the author attribution to MadeinTaly
+and the link to https://github.com/MadeinTaly/ray-launcher, in the source and in the legal or about notices shown to users, where present.
+
+Versions published before this change stay under the license they were released with.

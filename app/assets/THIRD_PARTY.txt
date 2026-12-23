@@ -1,6 +1,6 @@
 RAY: third-party material included in this app
 
-The RAY code, icon and animated backgrounds are the project's own (MIT, see LICENSE in the source).
+The RAY code, icon and animated backgrounds are the project's own (AGPL-3.0-only, see LICENSE in the source).
 
 == Icons: Lucide, https://lucide.dev (search, smartphone, tv-minimal, settings-2, layout-grid) ==
 
