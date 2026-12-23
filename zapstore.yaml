@@ -1,0 +1,5 @@
+repository: https://github.com/MadeinTaly/ray-launcher
+prerelease_channel: beta
+license: AGPL-3.0-only
+tags: [launcher, android-tv, remote-control]
+metadata_sources: [fastlane, github]

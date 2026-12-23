@@ -51,6 +51,7 @@ network, except for an optional weather lookup that stays off until you consent.
 ## Install
 
 - **F-Droid**: coming soon.
+- **Obtainium**: [add RAY](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.raylauncher%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FMadeinTaly%2Fray-launcher%22%2C%22author%22%3A%22MadeinTaly%22%2C%22name%22%3A%22RAY%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3A%20true%7D%22%7D), beta releases included.
 - **GitHub releases**: download the APK from the [releases page](https://github.com/MadeinTaly/ray-launcher/releases)
   and install the same APK on the TV and on your phone (`adb install ray-launcher.apk` on the TV).
 
