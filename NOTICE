@@ -1,0 +1,16 @@
+RAY
+Copyright (c) 2026 MadeinTaly
+https://github.com/MadeinTaly/ray-launcher
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU Affero General Public License, version 3, as published by the Free Software Foundation.
+It is distributed WITHOUT ANY WARRANTY. See the LICENSE file for details.
+
+Additional term under section 7(b) of the GNU AGPL version 3: modified and unmodified versions must
+preserve this author attribution, both in the source and in the legal notices shown by the user
+interface, where present:
+
+    RAY by MadeinTaly - https://github.com/MadeinTaly/ray-launcher
+
+Third-party material is not covered by the copyright above and keeps its own license:
+the full list and the license texts are in app/assets/THIRD_PARTY.txt, also shown inside the app.

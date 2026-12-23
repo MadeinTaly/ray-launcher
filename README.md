@@ -1,5 +1,7 @@
 # RAY
 
+**Created by [MadeinTaly](https://github.com/MadeinTaly)** · Copyright © 2026 MadeinTaly · [AGPL-3.0](LICENSE)
+
 <p align="center">
   <img src="fastlane/metadata/android/en-US/images/tvScreenshots/1.png" width="66%" alt="RAY home, Horizon theme at night">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="20%" alt="RAY phone remote">
@@ -11,7 +13,7 @@ It is plain Java with no Gradle, no analytics and no third-party SDKs. The netwo
 network, except for an optional weather lookup that stays off until you consent.
 
 - Android 8.0+ (API 26). The same APK is the launcher on a TV and the companion app on a phone.
-- License: [AGPL-3.0](LICENSE) - Privacy: [PRIVACY.md](PRIVACY.md)
+- Privacy: [PRIVACY.md](PRIVACY.md)
 
 ## Features
 
@@ -170,21 +172,14 @@ to install it; Android still asks for confirmation. Turn it off in the TV Settin
 waits for a newer stable release, since Android cannot downgrade an app. Installs from F-Droid never check: F-Droid
 updates them.
 
-## Third-party
+## Credits
 
-Full notices, also inside the app: [`app/assets/THIRD_PARTY.txt`](app/assets/THIRD_PARTY.txt).
-
-| Material | Copyright | License |
-|---|---|---|
-| Icons, [Lucide](https://lucide.dev) (partly from Feather) | Lucide Icons and Contributors; Cole Bemis | ISC, MIT |
-| [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library), `app/src/io/nayuki/qrcodegen`, unmodified | Project Nayuki | MIT |
-| Font [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) | The Chakra Petch Project Authors | SIL OFL 1.1 |
-| Font [Sixtyfour](https://github.com/jenskutilek/homecomputer-fonts) | The Sixtyfour Project Authors | SIL OFL 1.1 |
-| Font [Figtree](https://github.com/erikdkennedy/figtree) | The Figtree Project Authors | SIL OFL 1.1 |
-| Font [Instrument Sans](https://github.com/Instrument/instrument-sans) | The Instrument Sans Project Authors | SIL OFL 1.1 |
-| Music: "Heavenly Loop" and "Slow Stride" by isaiah658, "Calm Track" by pmiller, from OpenGameArt | public domain dedication | CC0 1.0 (credit not required, given with thanks) |
-| Weather data by [Open-Meteo.com](https://open-meteo.com/) | Open-Meteo | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| Colour temperature curve, after [Tanner Helland](https://tannerhelland.com/2012/09/18/convert-temperature-rgb-algorithm-code.html) | Tanner Helland | credited fit, own code |
+- Icons: [Lucide](https://lucide.dev), partly from Feather by Cole Bemis.
+- [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki.
+- Fonts: [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch), [Sixtyfour](https://github.com/jenskutilek/homecomputer-fonts), [Figtree](https://github.com/erikdkennedy/figtree) and [Instrument Sans](https://github.com/Instrument/instrument-sans).
+- Music: "Heavenly Loop" and "Slow Stride" by isaiah658, "Calm Track" by pmiller, from OpenGameArt.
+- Weather data by [Open-Meteo.com](https://open-meteo.com/).
+- Colour temperature curve after [Tanner Helland](https://tannerhelland.com/2012/09/18/convert-temperature-rgb-algorithm-code.html).
 
 The RAY icon, the animated backgrounds and all screenshots are the project's own; screenshots show generated sample content.
 
@@ -203,13 +198,17 @@ completo facoltativo (Impostazioni > Home); filtro schermo caldo con luminosità
 tracciamento: la rete è usata nella tua rete locale; meteo e aggiornamenti sono descritti in [PRIVACY.md](PRIVACY.md).
 Installazione, compilazione e formato delle skin sono descritti sopra e in [docs/SKIN_FORMAT.md](docs/SKIN_FORMAT.md).
 
-## License
+## License and credit
 
-[GNU AGPL v3.0 only](LICENSE) (`AGPL-3.0-only`). Third-party components keep their own licenses, listed above.
+Copyright © 2026 **MadeinTaly**. Free software under the
+[GNU Affero General Public License, version 3](LICENSE).
 
-Copyright (c) 2026 RAY contributors.
+- You may use, change and sell it.
+- If you distribute it, or let people use a modified version over a network, you must give them the
+  complete source code under the same license.
+- As an additional term (section 7(b)), you must keep the author credit in the app and in this
+  repository:
 
-Additional term under section 7(b) of the AGPL: copies and modified versions must keep the author attribution to MadeinTaly
-and the link to https://github.com/MadeinTaly/ray-launcher, in the source and in the legal or about notices shown to users, where present.
+> RAY by [MadeinTaly](https://github.com/MadeinTaly) · https://github.com/MadeinTaly/ray-launcher
 
-Versions published before this change stay under the license they were released with.
+If you changed something, say so. The full terms and the third-party notices are in [NOTICE](NOTICE).
