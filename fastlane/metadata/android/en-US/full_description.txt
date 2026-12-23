@@ -18,7 +18,7 @@ RAY is a lightweight, open-source launcher for Android TV, with a companion app 
 
 <b>Privacy</b>
 * No accounts, no trackers, no ads, no third-party SDKs
-* The network is used only on your local network (port 8766, protected by a pairing key)
+* The network is used only on your local network (port 8766, protected by a pairing key), apart from the update check on GitHub, which you can turn off
 * Optional weather on the home screen: off until you give your consent; then only the city and its coordinates are sent to Open-Meteo (EU) or OpenWeatherMap (your own key)
 
 * Full access (optional, Settings > Home): on devices whose own ADB is open, RAY uses it to grant itself permissions and read the lists apps publish
